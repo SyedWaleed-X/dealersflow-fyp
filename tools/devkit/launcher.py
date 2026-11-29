@@ -6,7 +6,6 @@ what the folder contains, so the launcher never needs editing per week:
 
     backend/main.py      -> FastAPI app on :8000 (next free port if busy)
     frontend/app/        -> Next.js dev server on :3000, pointed at the API
-    demos/<folder>.py    -> that member's standalone demo, run first (or alone)
     tests/               -> pytest
     scripts/smoke.py     -> extra end-to-end checks, run with API_URL / WEB_URL set
 
@@ -100,12 +99,6 @@ class Folder:
     @property
     def has_web(self) -> bool:
         return (self.path / "frontend" / "app").is_dir()
-
-    @property
-    def demo(self) -> str | None:
-        """Module name of this folder's demo (demos/waleed.py -> demos.waleed), if any."""
-        name = self.path.name
-        return f"demos.{name}" if (self.path / "demos" / f"{name}.py").is_file() else None
 
     @property
     def has_tests(self) -> bool:
@@ -328,13 +321,6 @@ def _launch_browser(pw, error_type):
 
 def smoke(folder: Folder) -> bool:
     ok = True
-    if folder.demo:  # a member's demo must run clean end to end, not just import
-        say(f"  running python -m {folder.demo}")
-        code = subprocess.run(
-            [sys.executable, "-m", folder.demo], cwd=folder.path, env=child_env(), check=False
-        ).returncode
-        say(f"  demo -> exit {code}")
-        ok = code == 0
     if not (folder.has_api or folder.has_web or folder.smoke_script):
         return ok
     stack = Stack(folder, echo=False, reload=False, next_dist=".next-smoke")
@@ -375,13 +361,6 @@ def smoke(folder: Folder) -> bool:
 
 def cmd_run(folder: Folder, open_browser: bool) -> int:
     check_host_tools(folder)
-    if folder.demo:
-        say(f"running python -m {folder.demo}")
-        code = subprocess.run(
-            [sys.executable, "-m", folder.demo], cwd=folder.path, env=child_env(), check=False
-        ).returncode
-        if not (folder.has_api or folder.has_web):
-            return code
     if not (folder.has_api or folder.has_web):
         say("no backend/main.py or frontend/app here, nothing to start")
         return 0

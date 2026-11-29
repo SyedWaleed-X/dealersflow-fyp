@@ -43,7 +43,7 @@ work folder/                  <- repo root
 Why it works with zero per-folder installs:
 - **Python:** `uv run` walks up from any week folder to the root `pyproject.toml` and uses the
   root `.venv`. Imports resolve because the launcher/pytest put the week folder on `sys.path`
-  (`pytest.ini: pythonpath = .`, uvicorn/demos run with that folder as cwd). Each folder imports
+  (`pytest.ini: pythonpath = .`, uvicorn/scripts run with that folder as cwd). Each folder imports
   its own `backend` package — so week_03 code never leaks into week_02.
 - **JS:** Node resolves packages by walking up directories, so `week_NN/x/frontend` finds root
   `node_modules`. Turbopack infers the workspace root from the root `package-lock.json`.

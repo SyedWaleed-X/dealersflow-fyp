@@ -142,3 +142,30 @@ def probe(url: str) -> dict:
         "schema_current": info.schema_version == SCHEMA_VERSION,
         "rows": info.rows,
     }
+
+
+def main() -> int:
+    """`uv run python -m backend.db.schema`: create + apply on DF_DATABASE_URL, show the result."""
+    from backend.core.config import get_settings  # only the command line needs settings
+
+    dsn = sync_dsn(get_settings().database_url)
+    print("database:", dsn.split("@")[-1])  # host/db only, never the password
+    try:
+        if ensure_database(dsn):
+            print("  created the database")
+        apply(dsn)
+        info = describe(dsn)
+    except DatabaseError as e:
+        print(f"  FAILED: {e}")
+        return 1
+    print(
+        f"  PostgreSQL {info.server_version}, pgvector {info.pgvector}, "
+        f"schema v{info.schema_version}"
+    )
+    for table, rows in info.rows.items():
+        print(f"  {table:<16} {rows:>6} rows   indexes: {', '.join(info.indexes.get(table, []))}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

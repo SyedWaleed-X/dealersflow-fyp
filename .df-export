@@ -31,9 +31,6 @@ backend/workflow/mapping.py
 backend/workflow/service.py
 backend/workflow/state.py
 backend/workflow/state_tables.md
-demos/rehan.py
-demos/umer.py
-demos/waleed.py
 docker-compose.yml
 frontend/app/[section]/page.tsx
 frontend/app/design/page.tsx
@@ -65,6 +62,7 @@ package.json
 pyproject.toml
 pytest.ini
 run_project.py
+scripts/asr_bench.py
 scripts/smoke.py
 tests/test_api.py
 tests/test_audio.py

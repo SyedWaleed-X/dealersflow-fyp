@@ -202,5 +202,5 @@ def test_every_state_key_is_documented():
 def test_committed_tables_doc_is_current():
     doc = Path(mapping.__file__).with_name("state_tables.md")
     assert doc.read_text(encoding="utf-8") == mapping.render_markdown(), (
-        "run `uv run python -m demos.rehan tables` to regenerate state_tables.md"
+        "run `uv run python -m backend.workflow.mapping` to regenerate state_tables.md"
     )

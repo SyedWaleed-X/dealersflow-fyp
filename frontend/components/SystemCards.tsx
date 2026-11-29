@@ -102,7 +102,7 @@ export default function SystemCards() {
             <p className="font-display text-2xl font-semibold">PostgreSQL {db.server_version}</p>
             <p className="mt-2 text-sm text-muted">
               pgvector {db.pgvector ?? "missing"} · schema v{db.schema_version ?? "none"}
-              {db.schema_current ? "" : " (run demos.waleed to apply)"}
+              {db.schema_current ? "" : " (apply it: python -m backend.db.schema)"}
             </p>
             <p className="mt-3 font-mono text-[11px] text-muted">
               {Object.entries(db.rows)
