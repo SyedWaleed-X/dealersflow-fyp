@@ -1,0 +1,306 @@
+/* source(".."): scan only frontend/ for class names, not the python code next to it */
+@import "tailwindcss" source("..");
+
+/* Cyber-Glass design system v2 (week 2). Every colour, glow, radius, type size and easing a
+   component uses lives here as a token; components use the generated utilities (text-mint,
+   shadow-glow, rounded-card, text-display, ease-out-expo) and never their own hex values.
+   tests/test_design_system.py enforces that and checks text contrast. Living guide: /design */
+@theme {
+  --color-ink: #04070b;
+  --color-panel: rgb(10 16 22 / 0.58);
+  --color-panel-strong: rgb(255 255 255 / 0.045);
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.14);
+  --color-muted: #8b95a7;
+  --color-text: #eaf0f5;
+  --color-mint: #2ee6a6;
+  --color-teal: #14b8a6;
+  --color-cyan: #22d3ee;
+  --color-violet: #a78bfa;
+  --color-amber: #fbbf24;
+  --color-rose: #fb7185;
+
+  /* coloured halos. mint = primary / success, violet = "coming later" markers */
+  --shadow-glow-sm: 0 0 10px rgb(46 230 166 / 0.9);
+  --shadow-glow: 0 0 24px -6px rgb(46 230 166 / 0.9);
+  --shadow-glow-lg: 0 0 40px -8px rgb(46 230 166 / 0.8);
+  --shadow-glow-hover: 0 0 50px -6px rgb(46 230 166 / 1);
+  --shadow-glow-violet: 0 0 12px rgb(167 139 250 / 1);
+  --drop-shadow-glow: 0 0 18px rgb(46 230 166 / 0.45);
+
+  /* radius: cards are soft, controls are pills */
+  --radius-card: 1.25rem;
+  --radius-tile: 0.75rem;
+
+  /* type scale. display = Space Grotesk headings, micro = mono uppercase labels */
+  --text-display: 4.5rem;
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.03em;
+  --text-title: 2.25rem;
+  --text-title--line-height: 1.1;
+  --text-title--letter-spacing: -0.02em;
+  --text-micro: 0.65625rem;
+  --text-micro--line-height: 1rem;
+  --text-micro--letter-spacing: 0.2em;
+
+  /* motion: 150-800 ms, ease-out, transform + opacity only */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --font-sans: var(--font-inter), "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-grotesk), var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  --animate-rise: rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-ping-slow: ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  color: var(--color-text);
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* keyboard users always see where they are; mouse clicks don't get the ring */
+:focus-visible {
+  outline: 2px solid var(--color-mint);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: rgb(46 230 166 / 0.3);
+}
+
+/* ---------- glass surfaces ---------- */
+@utility glass {
+  position: relative;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015)),
+    var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 1.25rem;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 20px 50px -20px rgb(0 0 0 / 0.7);
+}
+
+/* gradient hairline that lights up on hover */
+@utility glow-edge {
+  transition:
+    border-color 0.4s,
+    box-shadow 0.4s,
+    transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  &:hover {
+    border-color: rgb(46 230 166 / 0.28);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.08),
+      0 0 0 1px rgb(46 230 166 / 0.06),
+      0 24px 60px -24px rgb(46 230 166 / 0.25);
+    transform: translateY(-2px);
+  }
+}
+
+/* mono uppercase label above a value: "LATENCY", "WK 08", "EXAMPLE" */
+@utility micro-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: var(--text-micro--line-height);
+  letter-spacing: var(--text-micro--letter-spacing);
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+@utility text-aurora {
+  background: linear-gradient(100deg, #2ee6a6 0%, #22d3ee 35%, #a78bfa 70%, #2ee6a6 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: aurora-text 8s linear infinite;
+}
+
+@utility skeleton {
+  border-radius: 0.375rem;
+  background: linear-gradient(
+    90deg,
+    rgb(255 255 255 / 0.04),
+    rgb(255 255 255 / 0.12),
+    rgb(255 255 255 / 0.04)
+  );
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+}
+
+@keyframes aurora-text {
+  to {
+    background-position: 200% center;
+  }
+}
+
+/* ---------- aurora background ---------- */
+.aurora {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% -10%, rgb(20 184 166 / 0.18), transparent 55%),
+    var(--color-ink);
+}
+.aurora .blob {
+  position: absolute;
+  width: 75vmax;
+  height: 75vmax;
+  border-radius: 9999px;
+  opacity: 0.8;
+  mix-blend-mode: screen;
+  will-change: transform;
+  animation: drift 32s ease-in-out infinite alternate;
+}
+.aurora .blob-a {
+  top: -32vmax;
+  left: -22vmax;
+  background: radial-gradient(circle, rgb(46 230 166 / 0.5), transparent 62%);
+}
+.aurora .blob-b {
+  right: -28vmax;
+  bottom: -38vmax;
+  background: radial-gradient(circle, rgb(124 58 237 / 0.55), transparent 62%);
+  animation-duration: 38s;
+  animation-delay: -9s;
+}
+.aurora .blob-c {
+  top: 8%;
+  right: -34vmax;
+  background: radial-gradient(circle, rgb(34 211 238 / 0.26), transparent 60%);
+  animation-duration: 44s;
+  animation-delay: -17s;
+}
+.aurora .blob-d {
+  bottom: -30vmax;
+  left: 5%;
+  background: radial-gradient(circle, rgb(15 118 110 / 0.5), transparent 60%);
+  animation-duration: 50s;
+  animation-delay: -25s;
+}
+.aurora .swirl {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 170vmax;
+  height: 170vmax;
+  margin: -85vmax 0 0 -85vmax;
+  opacity: 0.9;
+  mix-blend-mode: screen;
+  will-change: transform;
+  animation: spin 140s linear infinite;
+  background:
+    radial-gradient(ellipse 22% 9% at 38% 42%, rgb(20 184 166 / 0.38), transparent 70%),
+    radial-gradient(ellipse 18% 7% at 62% 57%, rgb(124 58 237 / 0.4), transparent 70%),
+    radial-gradient(ellipse 9% 20% at 55% 36%, rgb(46 230 166 / 0.22), transparent 70%),
+    radial-gradient(ellipse 14% 6% at 44% 64%, rgb(34 211 238 / 0.2), transparent 70%),
+    radial-gradient(ellipse 7% 16% at 34% 58%, rgb(167 139 250 / 0.22), transparent 70%);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.aurora .grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgb(255 255 255 / 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 70% 55% at 50% 30%, black, transparent 75%);
+}
+.aurora .grain {
+  position: absolute;
+  inset: -50%;
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+.aurora .vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, rgb(2 4 8 / 0.75) 100%);
+}
+@keyframes drift {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(9vmax, 6vmax, 0) rotate(35deg) scale(1.12);
+  }
+  100% {
+    transform: translate3d(-7vmax, 11vmax, 0) rotate(-25deg) scale(0.94);
+  }
+}
+
+/* ---------- pipeline flow + waveform ---------- */
+.flow-line {
+  background-image: linear-gradient(90deg, transparent, rgb(46 230 166 / 0.9), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: flow 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes flow {
+  from {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+.wave-bar {
+  transform-origin: center;
+  animation: wave 1.2s ease-in-out infinite;
+}
+@keyframes wave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

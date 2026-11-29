@@ -1,0 +1,5 @@
+{
+  "name": "dealersflow-frontend",
+  "private": true,
+  "description": "No dependencies here on purpose: packages resolve from the repo-root node_modules. Never run npm install in this folder."
+}

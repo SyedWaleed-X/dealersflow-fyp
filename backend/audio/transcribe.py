@@ -1,0 +1,139 @@
+"""Faster-Whisper decoding on the CPU or the NVIDIA GPU (week 2).
+
+    m = load("large-v3-turbo", device="auto")   # cuda + float16 with a GPU, else cpu + int8
+    rec = transcribe(m, Path("note.16k.wav"))   # -> TranscriptRecord (agreed with Rehan)
+
+Input is the 16 kHz mono WAV from normalize.py. Models download once into <repo>/.models.
+The automatic CUDA -> CPU fallback when the GPU fails mid-run is week 8; here "auto" only
+decides at load time and an explicit "cuda" without a GPU is a clear error.
+"""
+
+import importlib.util
+import os
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import ctranslate2
+from faster_whisper import WhisperModel
+
+from backend.workflow.state import TranscriptRecord, TranscriptSegment
+
+# defaults per device: float16 is what the RTX 3060 tensor cores are fast at, int8 keeps CPU
+# decoding usable on a laptop
+COMPUTE_TYPE = {"cuda": "float16", "cpu": "int8"}
+
+
+class TranscribeError(RuntimeError):
+    """The model could not load or decode. The message says what to do next."""
+
+
+def add_cuda_dll_dirs() -> list[Path]:
+    """Let Windows find cuBLAS 12 for CTranslate2.
+
+    CTranslate2 4.x is built for CUDA 12 and ships its own cuDNN 9 DLL, but not cuBLAS. Our
+    torch is the CUDA 13 build, so its cublas64_13.dll doesn't help. The nvidia-cublas-cu12
+    wheel (train group) has cublas64_12.dll under site-packages/nvidia/cublas/bin.
+    """
+    if sys.platform != "win32":
+        return []
+    spec = importlib.util.find_spec("nvidia")
+    found = []
+    for base in (spec.submodule_search_locations or []) if spec else []:
+        for sub in ("cublas", "cudnn", "cuda_runtime"):
+            d = Path(base) / sub / "bin"
+            if d.is_dir():
+                os.add_dll_directory(str(d))
+                # CTranslate2 loads cuBLAS lazily with LoadLibrary, which also searches PATH
+                os.environ["PATH"] = f"{d}{os.pathsep}{os.environ.get('PATH', '')}"
+                found.append(d)
+    return found
+
+
+def pick_device(requested: str, cuda_devices: int) -> str:
+    """auto -> cuda when CTranslate2 sees a GPU, else cpu. Pure, so it is easy to test."""
+    if requested == "auto":
+        return "cuda" if cuda_devices > 0 else "cpu"
+    if requested == "cuda" and cuda_devices == 0:
+        raise TranscribeError(
+            "DF_WHISPER_DEVICE=cuda but CTranslate2 sees no CUDA GPU. Use auto or cpu, or "
+            "check `nvidia-smi` and the NVIDIA driver."
+        )
+    if requested not in COMPUTE_TYPE:
+        raise TranscribeError(f"unknown device '{requested}', use auto, cuda or cpu")
+    return requested
+
+
+@dataclass
+class LoadedModel:
+    model: WhisperModel
+    name: str
+    device: str
+    compute_type: str
+    load_s: float
+
+
+def load(
+    name: str,
+    device: str = "auto",
+    compute_type: str | None = None,
+    models_dir: Path | None = None,
+) -> LoadedModel:
+    add_cuda_dll_dirs()
+    chosen = pick_device(device, ctranslate2.get_cuda_device_count())
+    ctype = compute_type or COMPUTE_TYPE[chosen]
+    t0 = time.perf_counter()
+    try:
+        model = WhisperModel(
+            name,
+            device=chosen,
+            compute_type=ctype,
+            download_root=str(models_dir) if models_dir else None,
+        )
+    except (RuntimeError, ValueError, OSError) as e:
+        raise TranscribeError(
+            f"could not load Whisper '{name}' on {chosen}/{ctype}: {e}. First run needs "
+            "internet to download the model; on GPU, cublas64_12.dll comes from the "
+            "nvidia-cublas-cu12 package (uv sync with the train group)."
+        ) from e
+    return LoadedModel(model, name, chosen, ctype, time.perf_counter() - t0)
+
+
+def transcribe(
+    m: LoadedModel,
+    wav: Path,
+    *,
+    language: str | None = None,
+    initial_prompt: str | None = None,
+    beam_size: int = 5,
+) -> TranscriptRecord:
+    """Decode one WAV. language=None lets Whisper detect it (it reports what it heard)."""
+    t0 = time.perf_counter()
+    try:
+        segments, info = m.model.transcribe(
+            str(wav), language=language, initial_prompt=initial_prompt, beam_size=beam_size
+        )
+        segs = [  # faster-whisper decodes lazily: the work happens while iterating
+            TranscriptSegment(
+                start_s=round(s.start, 2),
+                end_s=round(s.end, 2),
+                text=s.text.strip(),
+                avg_logprob=round(s.avg_logprob, 3),
+                no_speech_prob=round(s.no_speech_prob, 3),
+            )
+            for s in segments
+        ]
+    except RuntimeError as e:  # CUDA OOM / missing DLL surface here, not at load
+        raise TranscribeError(f"decoding {wav.name} on {m.device} failed: {e}") from e
+    return TranscriptRecord(
+        text=" ".join(s.text for s in segs).strip(),
+        language=info.language,
+        language_prob=round(info.language_probability, 3),
+        duration_s=round(info.duration, 2),
+        segments=segs,
+        model=m.name,
+        device=m.device,
+        compute_type=m.compute_type,
+        decode_s=round(time.perf_counter() - t0, 3),
+    )

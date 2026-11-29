@@ -1,0 +1,5 @@
+# Same bytes on every machine: LF everywhere, CRLF only where Windows needs it.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.docx binary
+*.png binary

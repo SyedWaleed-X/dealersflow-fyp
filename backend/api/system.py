@@ -1,0 +1,65 @@
+"""Health and system info. /health stays cheap (no I/O) so launchers can poll it."""
+
+import shutil
+from functools import lru_cache
+from typing import Annotated
+
+import httpx
+from fastapi import APIRouter, Depends
+
+from backend.core import gpu
+from backend.core.config import LLMProvider, Settings, get_settings
+from backend.db import schema
+
+API_VERSION = "0.2.0"
+router = APIRouter()
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+
+
+@router.get("/health")
+def health(settings: SettingsDep) -> dict:
+    return {"status": "ok", "version": API_VERSION, "model_mode": settings.model_mode.value}
+
+
+@router.get("/api/system/config")
+def config(settings: SettingsDep) -> dict:
+    return settings.public_summary()
+
+
+@lru_cache(maxsize=1)
+def _cached_probe() -> gpu.GpuReport:
+    return gpu.probe()
+
+
+@router.get("/api/system/gpu")
+def gpu_report(refresh: bool = False) -> dict:
+    # plain def -> FastAPI runs it in the threadpool, so the 2-5 s torch import doesn't block
+    if refresh:
+        _cached_probe.cache_clear()
+    return _cached_probe().as_dict()
+
+
+@router.get("/api/system/dependencies")
+async def dependencies(settings: SettingsDep) -> dict:
+    """What the configured mode needs from the outside world, checked live."""
+    result: dict = {"ffmpeg": shutil.which("ffmpeg") is not None}
+    if settings.llm is LLMProvider.OLLAMA:
+        result["ollama"] = await _ollama_status(settings)
+    return result
+
+
+async def _ollama_status(settings: Settings) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            resp = await client.get(f"{settings.ollama_url}/api/tags")
+            resp.raise_for_status()
+    except httpx.HTTPError as e:
+        return {"reachable": False, "model_pulled": False, "error": type(e).__name__}
+    names = {m.get("name") for m in resp.json().get("models", [])}
+    return {"reachable": True, "model_pulled": settings.ollama_model in names}
+
+
+@router.get("/api/system/database")
+def database(settings: SettingsDep) -> dict:
+    """PostgreSQL reachable? pgvector there? schema applied? Plain def: psycopg is sync."""
+    return schema.probe(settings.database_url)

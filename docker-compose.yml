@@ -1,0 +1,26 @@
+# Same database as the native PostgreSQL 17 on Windows, for PCs that would rather use Docker.
+#   docker compose up -d        (in this folder; needs Docker Desktop running)
+#   then in .env: DF_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/dealersflow_fyp
+# Port 5433 so it never fights a native PostgreSQL on 5432. schema.sql runs once, on first start
+# of an empty volume (Postgres runs files in docker-entrypoint-initdb.d only then).
+name: dealersflow
+services:
+  db:
+    # pinned to the pgvector version installed natively (0.8.6), so both paths behave the same
+    image: pgvector/pgvector:0.8.6-pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: dealersflow_fyp
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dealersflow_fyp"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:

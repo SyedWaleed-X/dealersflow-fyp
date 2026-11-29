@@ -1,0 +1,48 @@
+# shared heavy stuff: exists once at the root, never committed
+.venv/
+node_modules/
+.models/
+datasets/
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.cbm
+*.onnx
+
+# per-folder runtime + caches
+.data/
+.artifacts/
+.next/
+.next-smoke/
+next-env.d.ts
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.uv-cache/
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# internal notes stay local
+
+# audio / logs
+*.wav
+*.ogg
+*.opus
+*.mp3
+*.m4a
+*.webm
+*.log
+
+# machine-specific
+Thumbs.db
+
+# zips made for teammates (weekctl handout) and their parked folders
+*.rar
+
+~$*

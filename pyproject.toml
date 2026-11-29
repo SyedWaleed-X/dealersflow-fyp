@@ -1,0 +1,69 @@
+# One Python environment for the whole repo. `uv run` from any week_NN/<member>/
+# folder walks up to this file and uses the single root .venv. Never add a
+# pyproject.toml inside a week folder, it would become its own project.
+[project]
+name = "dealersflow-ai"
+version = "0.1.0"
+description = "DealersFlow.AI FYP - shared root environment for every week folder"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.165",
+    "uvicorn[standard]>=0.54",
+    "pydantic-settings>=2.16",
+    "httpx>=0.28",
+    "langgraph>=1.2.24",
+    "langgraph-checkpoint-sqlite>=3.1",
+    "python-multipart>=0.0.20",
+    "faster-whisper>=1.2.1",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "asyncpg>=0.32",
+    "psycopg[binary]>=3.3.9",
+    "pgvector>=0.5.1",
+    "pandas>=3.1.1",
+    "pyarrow>=26.0.1",
+    "rapidfuzz>=3.14.6",
+    "selectolax>=1.0.2",
+    "av>=16,<19",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+    "ruff>=0.17",
+    "playwright>=1.65",
+]
+# CUDA build of torch for training (Waleed). ~3 GB. Skip it on laptops with
+# `uv sync --no-group train`; nothing at runtime imports torch unless asked.
+train = [
+    "numpy>=2.5.5",
+    "nvidia-cublas-cu12>=12.9.1,<12.9.3 ; sys_platform == 'linux' or sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9.28.1.4 ; sys_platform == 'linux'",
+    "torch>=2.15",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev", "train"]
+# uv cache is on C:, the venv is on D:, hardlinks cannot cross drives. Copy on purpose, no warning spam.
+link-mode = "copy"
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["week_*/**/frontend", "node_modules", ".models"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "BLE"]
+# BLE = blind except. We catch broad exceptions only at process boundaries, with a noqa + reason.
+
+[tool.ruff.lint.isort]
+# every week folder has its own `backend` package; ruff runs from the root and needs telling
+known-first-party = ["backend", "demos", "devkit"]
