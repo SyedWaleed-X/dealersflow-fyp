@@ -5,6 +5,7 @@ Project files published by weekctl from week 2; edit the team repo, not here.
 .python-version
 ARCHITECTURE.md
 PLAN.md
+RATIONALE.md
 README.md
 RUN_ME.bat
 RUN_TESTS.bat
