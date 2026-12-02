@@ -147,7 +147,8 @@ https://www.dawn.com/news/2011804 . **Verdict:** re-check before the final repor
 - **Our evidence (week 2):** Whisper small on the same 3 notes, CPU int8 5.6-5.8 s vs GPU fp16
   0.36-0.42 s (about 14x); turbo about 36x. 11 tests including a real float16 GPU decode.
   Found and fixed: CTranslate2 needs CUDA 12 cuBLAS (`nvidia-cublas-cu12`), and PyAV 19 broke
-  faster-whisper 1.2.1 (pinned `av<19`).
+  faster-whisper 1.2.1 (pinned `av<19`). A visible GPU without cuBLAS 12 now counts as no GPU
+  (found by the fresh-laptop test, 2 Dec 2026), so auto mode falls back to CPU instead of crashing.
 - **Sources:** https://github.com/SYSTRAN/faster-whisper (v1.2.1) ;
   https://github.com/OpenNMT/CTranslate2 (v4.9.1)
 - **Verdict:** keep; benchmark `BatchedInferencePipeline` in week 8.
@@ -390,6 +391,26 @@ poetry: uv replaces all of them with one lockfile (10-100x faster, vendor claim)
 `uv sync` sets up any teammate's PC. ruff replaces flake8 + black + isort. Playwright runs our
 headless phone-width checks. **Sources:** https://docs.astral.sh/uv/ ; https://docs.astral.sh/ruff/ ;
 https://docs.pytest.org/en/stable/ ; https://playwright.dev/python/docs/intro . **Verdict:** keep.
+
+**I3. RUN_ME sets the PC up itself: questions first, long work after, one summary.**
+- **Use:** `tools/py.bat` (uv sync, only what changed) then `tools/devkit` setup: `.env` from
+  `.env.example`; on PCs without the big local models a hidden Gemini key prompt, checked with
+  Google (header, never the URL; 400 = invalid, asked again) and saved; one question for missing
+  Node.js/FFmpeg, installed with winget, PATH refreshed in the same window; `npm ci` only when the
+  lockfile changed; database chosen and schema applied (G4); then a "ready" table.
+- **Compared:** (1) a README of manual steps (copy .env, paste key, install Node, Postgres): every
+  step is a chance to get stuck, and teammates got stuck in week 1. (2) Docker for everything:
+  slow on the laptops (G4). (3) Asking questions as each tool is reached (the week-1 behaviour):
+  a long install then stops for input halfway, and a winget install needed "close and run
+  again". Checked Google's API on 2 Dec 2026: a fake key gets HTTP 400 `API_KEY_INVALID`, a real
+  one 200, so the check is reliable.
+- **Our evidence (2 Dec 2026):** fresh clone of the public repo, no `.env`/`.venv`/
+  `node_modules`/database, `DF_GPU=off` + `DF_NATIVE_DB=off`, started through `py.bat`: full
+  setup + tests in about 3 minutes. It found a real bug: a GPU without cuBLAS 12 crashed speech
+  decoding; fixed (CPU fallback, B3). Re-run: 127 passed, 2 skipped (GPU-only tests), typecheck
+  and smoke pass, 3 min 18 s from a bare clone; a second run with everything in place took 37 s.
+  11 unit tests for the setup logic, including the key never being printed.
+- **Verdict:** keep; every new dependency must install itself or explain one step (AGENTS §7).
 
 **I2. Weekly snapshot folders + one integrator.** Our own process design (no external source),
 compared with plain git branches: every week is a runnable copy, each member's part runs and tests
