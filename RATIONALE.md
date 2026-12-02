@@ -14,7 +14,7 @@ Every entry has these lines, in this order:
   "Searched X and read Y: Y reports A=0.53 vs B=0.50 WER on code-switched Urdu. Ran both on our
   notes: A 0.71 s, B 1.9 s. So A." Never "it has good docs" or "it is popular".
 - **Why it won:** the deciding reason in one or two lines, following from the comparison.
-- **Challenged:** the 3-5 hardest questions a viva panel or a sceptical engineer would ask, each
+- **Hard questions:** the 3-5 hardest questions we asked ourselves about this choice, each
   answered in one or two lines with evidence: "why not X?", "what if it fails / the service
   disappears / the laptop has no GPU?", "what does it cost (money, RAM, time)?", "where is it weak?",
   "what result would make us switch?". Weaknesses are written plainly, not hidden.
@@ -29,12 +29,13 @@ agent re-checks the entries for everything it touches that week (new versions, n
 broken links) and updates the date. If our own numbers contradict a source, our numbers win and
 both are written down. "Not confirmed" is said out loud.
 
-**The standard: panel-proof and self-contained.** Before writing an entry, argue against it: list
-every alternative a panel member could name, every "what if", every cost, and answer them, or
-change the decision. The file must stand alone: give anyone (or any LLM) only this file and they
-can answer any "why", "how" or "what if" about the system. So define terms on first use, give
-numbers with units, dates and hardware, say whether each thing is built (week) or planned (week),
-and never point at a chat or an unwritten fact. Older entries without **Challenged** / **If it
+**How we decide.** The goal is the best decision, not a defence of the first idea. Before writing
+an entry, try to knock the choice down: what else could do this job, what happens if it breaks or
+the PC is weak, what it costs, where it is weak, and what result would make us switch. If an
+answer shows a better option, we change the decision; the entry then records why. Write so the
+file stands on its own: simple words, terms explained the first time, numbers with units, dates
+and hardware, and whether each part is built (week) or planned (week). Anyone reading only this
+file should understand what we built and why. Older entries without **Hard questions** / **If it
 fails** get them the next time their week touches them.
 
 **Last full review:** 2 December 2026 (week 2): three independent source checks, every citation
@@ -124,7 +125,7 @@ its entry once built and measured.
   Apple developer account; the Orion browser loads some extensions. Not confirmed, spike in week 17.
 - **Why it won:** dealers' leads already live in their WhatsApp chats; only an extension on their
   own session can read them.
-- **Challenged:**
+- **Hard questions:**
   - *Why not just the official WhatsApp Business Cloud API?* It only sees messages sent to a
     registered business number from now on, not the dealer's existing personal chats and groups.
     It is the better route for new business-number traffic and is a candidate addition later.
@@ -150,8 +151,8 @@ its entry once built and measured.
   https://addons.mozilla.org/en-US/android/addon/wa-web-mobile-adapter/ ;
   https://www.androidauthority.com/microsoft-edge-extensions-android-3535402 (news report, not
   vendor documentation; re-check against Microsoft's docs in week 17)
-- **Verdict:** keep as a required feature; the terms risk is written in the report and defended
-  at the viva with the safeguards above.
+- **Verdict:** keep as a required feature; the terms risk is written openly in the report, together
+  with the safeguards above that keep it in check.
 
 **A3. Polite scraping, and robots.txt is not permission.**
 - **Use:** robots.txt checked and respected, low request rate, each portal's terms read, no agent
