@@ -35,7 +35,6 @@ from pathlib import Path
 
 from . import database
 from .jobs import kill_children_on_exit
-from .preflight import ensure_node_modules, offer_install
 
 ROOT = Path(__file__).resolve().parents[2]
 NEXT_BIN = ROOT / "node_modules" / "next" / "dist" / "bin" / "next"
@@ -255,16 +254,56 @@ class Stack:
 # --------------------------------------------------------------------------- checks
 
 
-def check_host_tools(folder: Folder) -> None:
-    def line(name: str, ok: bool, hint: str = "") -> None:
-        say(f"  {'ok ' if ok else '-- '} {name}" + ("" if ok else f"  ({hint})"))
+def setup(folder: Folder, command: str) -> None:
+    """Make this PC ready. All questions come first, then the long work, then one summary."""
+    from . import preflight as pf
 
-    say("environment:")
-    line("ffmpeg", shutil.which("ffmpeg") is not None, "install FFmpeg and add it to PATH")
-    line("node", shutil.which("node") is not None, "install Node.js 20.9+")
-    if folder.has_web:
-        line("root node_modules", NEXT_BIN.exists(), "run `npm ci` in the repo root")
-    line("ollama :11434", port_in_use(11434), "needed for local LLM mode")
+    # 1. questions (so nothing stops halfway through a long install)
+    env_created = pf.ensure_env_file(ROOT)
+    key = pf.gemini_key_status(ROOT)
+    if command == "run" and folder.has_api:
+        key = pf.ask_gemini_key(ROOT)  # only asks on PCs that can't run the big local models
+    tools = (["node"] if folder.has_web else []) + (
+        ["ffmpeg"] if (folder.path / "backend" / "audio").is_dir() else []
+    )
+    missing = pf.install_missing(tools)
+    if "node" in missing:
+        raise SystemExit(1)
+
+    # 2. long work, only what changed since the last run (e.g. after a git pull)
+    frontend = pf.ensure_node_modules(ROOT) if folder.has_web else "not needed"
+    if frontend == "failed":
+        raise SystemExit(1)
+    db = database.prepare(folder.path)  # yours, native :5432, or the built-in one; schema applied
+
+    # 3. one summary of what this PC has
+    gpu = pf.gpu_name()
+    models = pf.ollama_models()
+    rows = [
+        ("python env", f"{sys.version.split()[0]}, packages in sync"),
+        ("settings", ".env created from .env.example" if env_created else ".env found"),
+        (
+            "gemini key",
+            {
+                "set": "set",
+                "skipped": "skipped (small local model)",
+                "missing": "not set (RUN_ME asks on PCs without big local models)",
+            }[key],
+        ),
+        (
+            "frontend",
+            f"node {'missing' if 'node' in missing else 'ok'}, packages {frontend}",
+        )
+        if folder.has_web
+        else ("frontend", "not in this folder"),
+        ("ffmpeg", "missing" if "ffmpeg" in missing else ("ok" if shutil.which("ffmpeg") else "-")),
+        ("database", f"{db.source} ({db.url.split('@')[-1]})" if db else "not used this week"),
+        ("gpu", gpu or "none: CPU models, still fully working"),
+        ("ollama", ", ".join(models) if models else "not running (local LLM off)"),
+    ]
+    say("ready:")
+    for name, value in rows:
+        say(f"  {name:<11} {value}")
 
 
 def browser_check(web_url: str, expect_api: bool, out_dir: Path) -> list[str]:
@@ -360,7 +399,6 @@ def smoke(folder: Folder) -> bool:
 
 
 def cmd_run(folder: Folder, open_browser: bool) -> int:
-    check_host_tools(folder)
     if not (folder.has_api or folder.has_web):
         say("no backend/main.py or frontend/app here, nothing to start")
         return 0
@@ -462,13 +500,7 @@ def main(run_project_file: str) -> None:
     args = parser.parse_args()
 
     say(f"{folder.label}  (python {sys.version.split()[0]}, root {ROOT.name})")
-    if folder.has_web:
-        offer_install("node")
-        if not ensure_node_modules(ROOT):
-            sys.exit(1)
-    if (folder.path / "backend" / "audio").is_dir():
-        offer_install("ffmpeg")
-    database.prepare(folder.path)  # yours, native :5432, or the built-in one; schema applied
+    setup(folder, args.command)
     if args.command == "run":
         sys.exit(cmd_run(folder, open_browser=not args.no_browser))
     if args.command == "test":
