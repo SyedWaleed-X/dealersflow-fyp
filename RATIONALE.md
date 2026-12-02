@@ -14,6 +14,11 @@ Every entry has these lines, in this order:
   "Searched X and read Y: Y reports A=0.53 vs B=0.50 WER on code-switched Urdu. Ran both on our
   notes: A 0.71 s, B 1.9 s. So A." Never "it has good docs" or "it is popular".
 - **Why it won:** the deciding reason in one or two lines, following from the comparison.
+- **Challenged:** the 3-5 hardest questions a viva panel or a sceptical engineer would ask, each
+  answered in one or two lines with evidence: "why not X?", "what if it fails / the service
+  disappears / the laptop has no GPU?", "what does it cost (money, RAM, time)?", "where is it weak?",
+  "what result would make us switch?". Weaknesses are written plainly, not hidden.
+- **If it fails:** the fallback, and the trigger (a number or event) that makes us switch.
 - **Our evidence:** our own runs, with numbers and the week.
 - **Sources:** primary only (papers, specifications, official docs, release notes, package
   source), each one actually opened. Vendor claims are labelled "vendor claim".
@@ -24,8 +29,37 @@ agent re-checks the entries for everything it touches that week (new versions, n
 broken links) and updates the date. If our own numbers contradict a source, our numbers win and
 both are written down. "Not confirmed" is said out loud.
 
+**The standard: panel-proof and self-contained.** Before writing an entry, argue against it: list
+every alternative a panel member could name, every "what if", every cost, and answer them, or
+change the decision. The file must stand alone: give anyone (or any LLM) only this file and they
+can answer any "why", "how" or "what if" about the system. So define terms on first use, give
+numbers with units, dates and hardware, say whether each thing is built (week) or planned (week),
+and never point at a chat or an unwritten fact. Older entries without **Challenged** / **If it
+fails** get them the next time their week touches them.
+
 **Last full review:** 2 December 2026 (week 2): three independent source checks, every citation
 opened on that date.
+
+## The system in one page
+
+DealersFlow.AI is a WhatsApp-first CRM for property dealers in Lahore (BSSE final-year project,
+GIFT University, 32 weeks). A lead arrives as a WhatsApp voice note or chat. The pipeline:
+1. **Ingest:** the dealer's own browser extension on WhatsApp Web reads the open chat (A2), or a
+   voice note is uploaded. Audio is normalised by FFmpeg to 16 kHz mono WAV (B1, built week 1).
+2. **Transcribe:** Whisper large-v3-turbo through faster-whisper, GPU float16 or CPU int8 picked
+   automatically (B2-B3, built week 2), later fine-tuned on our own Roman-Urdu voice notes (B5).
+3. **Extract:** an LLM (local Qwen via Ollama, Gemini in the cloud) fills a fixed lead schema:
+   area, plot size, budget, intent (C1-C2).
+4. **Price:** our own PyTorch network gives a price with an 80% range from conformal prediction,
+   compared fairly to tree baselines (E1-E6).
+5. **Match:** SQL filters then pgvector similarity over listing embeddings (D1-D2).
+6. **Draft:** a reply is written and shown to the dealer; the dealer reviews it and presses send
+   in WhatsApp through a click-to-chat link. The system never sends anything itself (A1).
+The workflow is a LangGraph graph that pauses for the dealer's approval (G2); the backend is
+FastAPI + PostgreSQL 17 + pgvector (G1, G3); the dashboard is Next.js (H1). Every part runs on a
+GPU PC (RTX 3060) and on a CPU-only laptop with zero setup; only speed and model size change
+(B3, C1, G4, I3). Research contributions: the price network with calibrated ranges, and the
+fine-tuned Whisper, each measured against baselines on held-out data.
 
 ## Contents
 - [A. Product boundaries](#a-product-boundaries) · [B. Speech](#b-speech-pipeline) ·
@@ -53,6 +87,7 @@ its entry once built and measured.
 | 9 | EmbeddingGemma task prompts (`task: search result | query:` / `title: ... | text:`) | D1 | 12 |
 | 10 | pgvector `hnsw.iterative_scan` for filtered queries | D2 | 13 |
 | 11 | Extension built with the four safeguards in A2, plus an in-product notice | A2 | 17-19 |
+| 12 | Extension on mobile: spike Firefox + Edge on Android (desktop site), iPhone best-effort; one cross-browser build | A2 | 17 |
 
 ## A. Product boundaries
 
@@ -69,18 +104,41 @@ its entry once built and measured.
   https://www.whatsapp.com/legal/terms-of-service ; https://whatsappbusiness.com/policy/
 - **Verdict (2 Dec 2026):** keep.
 
-**A2. The Chrome extension for WhatsApp Web is a required deliverable (weeks 17-19), built safely.**
+**A2. The browser extension for WhatsApp Web is a required deliverable (weeks 17-19), on desktop and mobile, built safely.**
 - **Use:** a Manifest V3 extension the dealer installs and starts on their own WhatsApp Web
-  session, which reads the open chat and sends it to our backend for extraction. It must work.
+  session, which reads the open chat and sends it to our backend for extraction. It must work,
+  on desktop (Chrome, Edge, Firefox) and on Android phones (Firefox and Edge). One codebase builds
+  every browser's package (a cross-browser build tool such as WXT, to be compared in week 17).
 - **Compared:** (1) MV2 vs MV3: Chrome's deprecation timeline shows MV2 disabled since Chrome 138
   (July 2025), so MV3 is the only option. (2) Reading WhatsApp Web vs the Business Cloud API: the
   API is sanctioned but only receives messages sent to a registered business number, not a
   dealer's existing personal chats and groups, which is the whole point of the feature. (3) Risk
   check: read WhatsApp's Terms of Service; they forbid access "through automated or other means"
   without permission and unauthorised data collection, and no clause mentions extensions, so the
-  feature sits in a grey area that we have to manage rather than ignore.
+  feature sits in a grey area that we have to manage rather than ignore. (4) Mobile, searched
+  2 Dec 2026: Firefox for Android installs add-ons from addons.mozilla.org, and an existing add-on
+  (WhatsApp Web Mobile Adapter, v0.2.5, Feb 2026) shows WhatsApp Web runs in a phone browser once
+  it is asked for the desktop site (otherwise WhatsApp redirects to web.whatsapp.com/mobile). Edge
+  for Android has had an extension store since March 2025, but a curated one: getting our own
+  extension onto it is not confirmed. iPhone: Safari extensions need a native app wrapper and an
+  Apple developer account; the Orion browser loads some extensions. Not confirmed, spike in week 17.
 - **Why it won:** dealers' leads already live in their WhatsApp chats; only an extension on their
   own session can read them.
+- **Challenged:**
+  - *Why not just the official WhatsApp Business Cloud API?* It only sees messages sent to a
+    registered business number from now on, not the dealer's existing personal chats and groups.
+    It is the better route for new business-number traffic and is a candidate addition later.
+  - *What if WhatsApp changes its page and the extension breaks?* It reads the page, so it can.
+    Selectors live in one file with a test against a saved page snapshot, and a failed read
+    tells the dealer "couldn't read this chat" instead of sending wrong data; voice-note upload
+    keeps working regardless.
+  - *Is this against WhatsApp's terms?* It is a grey area (comparison 3); the four safeguards
+    keep it to what the dealer could do by hand: read their own open chat, on request.
+  - *Does it work on a phone?* Android through Firefox (and Edge where the store allows it) with
+    the desktop site; iPhone is best-effort. Proven only by a real phone run in week 17-19.
+- **If it fails:** voice notes and chats can still be uploaded or shared into the dashboard by
+  hand; switch the mobile route to Android's share-to-app (a web app share target) if no mobile
+  browser can run the extension in the week 17 spike.
 - **The four safeguards:** (a) user-started only: nothing runs until the dealer clicks; (b)
   read-only: no clicking, typing or sending inside WhatsApp, ever; (c) only the chat the dealer
   has open, no background crawling or bulk export; (d) data goes only to the dealer's own backend,
@@ -88,7 +146,10 @@ its entry once built and measured.
   reads. These safeguards are tested in week 27 (security).
 - **Sources:** https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3 ;
   https://developer.chrome.com/docs/extensions/develop/migrate/mv2-deprecation-timeline ;
-  https://www.whatsapp.com/legal/terms-of-service
+  https://www.whatsapp.com/legal/terms-of-service ;
+  https://addons.mozilla.org/en-US/android/addon/wa-web-mobile-adapter/ ;
+  https://www.androidauthority.com/microsoft-edge-extensions-android-3535402 (news report, not
+  vendor documentation; re-check against Microsoft's docs in week 17)
 - **Verdict:** keep as a required feature; the terms risk is written in the report and defended
   at the viva with the safeguards above.
 
