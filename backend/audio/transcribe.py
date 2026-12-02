@@ -51,14 +51,39 @@ def add_cuda_dll_dirs() -> list[Path]:
     return found
 
 
+def cublas_loadable() -> bool:
+    """Is the CUDA 12 cuBLAS library loadable? CTranslate2 needs it for every GPU decode."""
+    import ctypes
+
+    name = "cublas64_12.dll" if sys.platform == "win32" else "libcublas.so.12"
+    try:
+        ctypes.CDLL(name)
+    except OSError:
+        return False
+    return True
+
+
+def cuda_devices() -> int:
+    """GPUs CTranslate2 can really use.
+
+    A visible NVIDIA GPU is not enough: without cuBLAS 12 (the nvidia-cublas-cu12 package in the
+    `train` group, skipped on PCs set up with DF_GPU=off) every decode fails with "cublas64_12.dll
+    is not found". Then this returns 0 and auto mode uses the CPU instead of crashing.
+    """
+    add_cuda_dll_dirs()
+    count = ctranslate2.get_cuda_device_count()
+    return count if count and cublas_loadable() else 0
+
+
 def pick_device(requested: str, cuda_devices: int) -> str:
     """auto -> cuda when CTranslate2 sees a GPU, else cpu. Pure, so it is easy to test."""
     if requested == "auto":
         return "cuda" if cuda_devices > 0 else "cpu"
     if requested == "cuda" and cuda_devices == 0:
         raise TranscribeError(
-            "DF_WHISPER_DEVICE=cuda but CTranslate2 sees no CUDA GPU. Use auto or cpu, or "
-            "check `nvidia-smi` and the NVIDIA driver."
+            "DF_WHISPER_DEVICE=cuda but no usable CUDA GPU (none found, or cuBLAS 12 missing: "
+            "run RUN_ME without DF_GPU=off so it installs the GPU packages). Use auto or cpu, "
+            "or check `nvidia-smi` and the NVIDIA driver."
         )
     if requested not in COMPUTE_TYPE:
         raise TranscribeError(f"unknown device '{requested}', use auto, cuda or cpu")
@@ -81,7 +106,7 @@ def load(
     models_dir: Path | None = None,
 ) -> LoadedModel:
     add_cuda_dll_dirs()
-    chosen = pick_device(device, ctranslate2.get_cuda_device_count())
+    chosen = pick_device(device, cuda_devices())
     ctype = compute_type or COMPUTE_TYPE[chosen]
     t0 = time.perf_counter()
     try:

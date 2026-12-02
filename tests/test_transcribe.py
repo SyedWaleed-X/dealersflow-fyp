@@ -9,7 +9,6 @@ Windows voice, or no CUDA GPU.
 import shutil
 from pathlib import Path
 
-import ctranslate2
 import pytest
 
 from backend.audio.normalize import normalize
@@ -17,7 +16,7 @@ from backend.audio.synth import make_speech, make_tone
 from backend.audio.transcribe import (
     COMPUTE_TYPE,
     TranscribeError,
-    add_cuda_dll_dirs,
+    cuda_devices,
     load,
     pick_device,
     transcribe,
@@ -37,7 +36,7 @@ def test_pick_device(requested, gpus, expected):
 
 
 def test_cuda_without_gpu_is_a_clear_error():
-    with pytest.raises(TranscribeError, match="no CUDA GPU"):
+    with pytest.raises(TranscribeError, match="no usable CUDA GPU"):
         pick_device("cuda", 0)
 
 
@@ -94,12 +93,18 @@ def test_forced_language_is_reported(tiny_cpu, spoken_wav):
     assert rec.language == "en"
 
 
-def gpu_count() -> int:
-    add_cuda_dll_dirs()
-    return ctranslate2.get_cuda_device_count()
+def test_gpu_without_cublas_counts_as_no_gpu(monkeypatch):
+    # regression: fresh laptop set up without the GPU packages saw the GPU, then every decode
+    # failed with "cublas64_12.dll is not found"; auto mode must fall back to the CPU instead
+    import backend.audio.transcribe as t
+
+    monkeypatch.setattr(t.ctranslate2, "get_cuda_device_count", lambda: 1)
+    monkeypatch.setattr(t, "cublas_loadable", lambda: False)
+    assert t.cuda_devices() == 0
+    assert t.pick_device("auto", t.cuda_devices()) == "cpu"
 
 
-@pytest.mark.skipif(gpu_count() == 0, reason="no CUDA GPU visible to CTranslate2")
+@pytest.mark.skipif(cuda_devices() == 0, reason="no usable CUDA GPU (or cuBLAS 12 missing)")
 def test_gpu_decode_float16(spoken_wav):
     try:
         m = load("tiny", device="cuda", models_dir=MODELS)

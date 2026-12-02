@@ -14,14 +14,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-import ctranslate2
-
 FOLDER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FOLDER))  # run as a plain script: make this folder's backend importable
 
 from backend.audio.normalize import SUPPORTED, normalize  # noqa: E402
 from backend.audio.synth import make_speech  # noqa: E402
-from backend.audio.transcribe import add_cuda_dll_dirs, load, transcribe  # noqa: E402
+from backend.audio.transcribe import cuda_devices, load, transcribe  # noqa: E402
 from backend.core.config import get_settings  # noqa: E402
 
 DATA = FOLDER / ".data"
@@ -45,8 +43,7 @@ def main(argv: list[str]) -> int:
             print("no audio: Windows voice unavailable and no folder given")
             return 1
         wavs = [normalize(n, out).path for n in notes]
-    add_cuda_dll_dirs()
-    devices = ["cpu"] + (["cuda"] if ctranslate2.get_cuda_device_count() else [])
+    devices = ["cpu"] + (["cuda"] if cuda_devices() else [])
     results = []
     for device in devices:
         m = load(model, device=device, models_dir=get_settings().models_dir)
@@ -65,7 +62,7 @@ def main(argv: list[str]) -> int:
     (DATA / "asr_bench.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     print(f"\nsaved {DATA / 'asr_bench.json'}")
     if "cuda" not in devices:
-        print("no CUDA GPU visible to CTranslate2: CPU only on this PC")
+        print("no usable CUDA GPU (none, or cuBLAS 12 missing): CPU only on this PC")
     return 0
 
 
