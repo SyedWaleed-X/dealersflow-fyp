@@ -33,6 +33,7 @@ import webbrowser
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import database
 from .jobs import kill_children_on_exit
 from .preflight import ensure_node_modules, offer_install
 
@@ -263,7 +264,6 @@ def check_host_tools(folder: Folder) -> None:
     line("node", shutil.which("node") is not None, "install Node.js 20.9+")
     if folder.has_web:
         line("root node_modules", NEXT_BIN.exists(), "run `npm ci` in the repo root")
-    line("postgres :5432", port_in_use(5432), "only needed from week 2")
     line("ollama :11434", port_in_use(11434), "needed for local LLM mode")
 
 
@@ -468,6 +468,7 @@ def main(run_project_file: str) -> None:
             sys.exit(1)
     if (folder.path / "backend" / "audio").is_dir():
         offer_install("ffmpeg")
+    database.prepare(folder.path)  # yours, native :5432, or the built-in one; schema applied
     if args.command == "run":
         sys.exit(cmd_run(folder, open_browser=not args.no_browser))
     if args.command == "test":

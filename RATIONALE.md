@@ -345,6 +345,30 @@ https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/ . **Verd
 - **Verdict:** keep; follow the SQLAlchemy async caveats in week 3 (no lazy loading, one session
   per task).
 
+**G4. Zero-setup database: yours, else native :5432, else built-in `pgembed`.**
+- **Use:** `tools/devkit/database.py` picks, on every RUN_ME/RUN_TESTS: your `DF_DATABASE_URL`,
+  else a PostgreSQL on localhost:5432 with pgvector, else PostgreSQL 17 + pgvector from the
+  `pgembed` Python package (Apache-2.0, March 2026) in `<repo>/.pgdata`. Then the schema is applied.
+- **Compared:** (1) Docker `pgvector/pgvector:0.8.6-pg17`: ran it in week 2, all 24 DB tests pass,
+  but Docker Desktop runs a VM in the background and is slow on the team's laptops. (2) The
+  PostgreSQL Windows installer: needs admin and does not include pgvector, which on Windows must be
+  built separately. (3) `pgserver` (pip): last release June 2024 (PyPI), stale. (4) `pgembed`
+  (pip): read its README and opened the wheel: PostgreSQL 17 binaries with `vector.dll` (pgvector
+  0.8.2) inside, no admin; spiked it: started in 5.6 s from nothing, applied our real schema
+  twice, answered a vector query. Its separate `pgembed-pgvector` add-on named in the README is
+  not on PyPI (404), but pgvector is already inside the base wheel.
+- **Why it won:** the only option that needs no installer, no admin and no Docker, on Windows,
+  Linux and macOS, with the same PostgreSQL major version and pgvector as production.
+- **Our evidence (2 Dec 2026):** week 2 integrated, this PC (native 17.11): 129 tests + smoke pass.
+  Same folder with `DF_NATIVE_DB=off` (built-in 17.9, fresh `.pgdata`): 129 tests + smoke pass,
+  server stopped cleanly afterwards. Hard-kill test (window closed with X): restart in 0.1 s; found
+  that pgembed then never stopped the server again (dead process id kept in its handle list);
+  fixed with `forget_dead_handles()` and a regression test.
+- **Sources:** https://github.com/Ladybug-Memory/pgembed ; https://pypi.org/project/pgembed/ ;
+  https://pypi.org/project/pgserver/
+- **Verdict:** keep. Native minor version (17.11) is newer than built-in (17.9); both are
+  PostgreSQL 17, and the same tests pass on both.
+
 ## H. Frontend and accessibility
 
 **H1. Next.js 16 App Router, React 19, Tailwind CSS 4 tokens.** Read the release notes: Turbopack

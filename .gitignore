@@ -10,6 +10,9 @@ datasets/
 *.cbm
 *.onnx
 
+# built-in PostgreSQL data (tools/devkit/database.py), shared by every week
+.pgdata/
+
 # per-folder runtime + caches
 .data/
 .artifacts/

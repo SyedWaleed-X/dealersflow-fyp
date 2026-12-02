@@ -76,6 +76,7 @@ tests/test_state_mapping.py
 tests/test_transcribe.py
 tests/test_workflow.py
 tools/devkit/__init__.py
+tools/devkit/database.py
 tools/devkit/jobs.py
 tools/devkit/launcher.py
 tools/devkit/preflight.py

@@ -33,6 +33,7 @@ work folder/                  <- repo root
   pyproject.toml uv.lock .venv/      ONE Python 3.12 env (uv). torch CUDA in group "train"
   package.json package-lock.json node_modules/   ONE JS install (next, react, tailwind, ts)
   .models/                    ONE model cache (HF_HOME, TORCH_HOME point here)
+  .pgdata/                    built-in PostgreSQL 17 + pgvector when no local one (gitignored)
   .env                        shared secrets/settings for every week (DF_* vars)
   tools/devkit/               launcher used by every run_project.py
   tools/weekctl.py            new / merge / verify / templates / status / clean
