@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 
 export const TOTAL_WEEKS = 32;
-export const CURRENT_WEEK = 2;
+export const CURRENT_WEEK = 3;
 
 export type Section = {
   slug: string;

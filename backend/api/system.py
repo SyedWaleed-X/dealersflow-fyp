@@ -5,11 +5,12 @@ from functools import lru_cache
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 
 from backend.core import gpu
 from backend.core.config import LLMProvider, Settings, get_settings
-from backend.db import schema
+from backend.db import schema, session
 
 API_VERSION = "0.2.0"
 router = APIRouter()
@@ -60,6 +61,14 @@ async def _ollama_status(settings: Settings) -> dict:
 
 
 @router.get("/api/system/database")
-def database(settings: SettingsDep) -> dict:
-    """PostgreSQL reachable? pgvector there? schema applied? Plain def: psycopg is sync."""
-    return schema.probe(settings.database_url)
+async def database(request: Request, settings: SettingsDep) -> dict:
+    """PostgreSQL reachable? pgvector there? schema applied? And the app's pool, live."""
+    info = await run_in_threadpool(schema.probe, settings.database_url)  # psycopg is sync
+    info["pool"] = await session.ping(request.app.state.db)
+    return info
+
+
+@router.get("/api/system/database/ping")
+async def database_ping(request: Request) -> dict:
+    """Cheap enough to poll: one SELECT 1 through the pool, plus the pool's numbers."""
+    return await session.ping(request.app.state.db)

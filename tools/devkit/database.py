@@ -126,8 +126,12 @@ def choose(folder: Path) -> Database:
     return Database(to_app_url(libpq), "built-in", f"built-in PostgreSQL in {EMBEDDED_DIR.name}/")
 
 
-def prepare(folder: Path) -> Database | None:
-    """Pick a database, export it to child processes, apply the schema. None = folder has no DB."""
+def prepare(folder: Path, interactive: bool = False) -> Database | None:
+    """Pick a database, export it to child processes, apply the schema. None = folder has no DB.
+
+    If the pick moved off the built-in database since last time (PostgreSQL was installed), the
+    old rows are still in .pgdata: say so, and when `interactive` offer to copy them across.
+    """
     if not (folder / "backend" / "db" / "schema.py").is_file():
         return None
     db = choose(folder)
@@ -143,4 +147,31 @@ def prepare(folder: Path) -> Database | None:
     )
     if applied.returncode != 0:
         _say("  schema could not be applied:\n" + (applied.stdout + applied.stderr).strip())
+    from . import dbtools
+
+    if os.environ.get("DF_NATIVE_DB", "").lower() == "off":
+        return db  # a forced laptop-path test run, not a real switch: don't remember it
+    previous = dbtools.remember_source(db.source)
+    if dbtools.needs_copy_warning(previous, db.source, (EMBEDDED_DIR / "PG_VERSION").is_file()):
+        offer_copy(db, interactive)
     return db
+
+
+def offer_copy(db: Database, interactive: bool) -> None:
+    from . import dbtools
+
+    _say(
+        f"  NOTE: you used the built-in database before, now RUN_ME uses {db.source}. Your old "
+        "data is still in .pgdata and is NOT here yet. To copy it, in the project folder run: "
+        "tools\\py.bat -m tools.devkit.dbtools copy"
+    )
+    if not interactive:
+        return
+    if input("[devkit] copy the old data across now? [y/N] ").strip().lower() not in ("y", "yes"):
+        return
+    try:
+        rows = dbtools.copy(dbtools.builtin_url(), db.url)
+    except (dbtools.DbToolError, OSError) as e:
+        _say(f"  copy failed: {e}")
+        return
+    _say(f"  copied: {rows}")

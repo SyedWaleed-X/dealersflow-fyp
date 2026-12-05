@@ -5,7 +5,8 @@
 Checks: health + config, GPU probe answers, a spoken voice note (Windows TTS -> .m4a) and a
 WhatsApp-style .ogg go through upload -> 16 kHz mono WAV, bad uploads are refused, and a
 workflow run pauses for review, pauses for approval, and only then releases. The /design
-style guide renders with no console errors and no sideways scroll at 375 px.
+style guide renders with no console errors and no sideways scroll at 375 px. /intake records
+a fake microphone, uploads it, and explains a refused permission.
 """
 
 import os
@@ -111,24 +112,83 @@ def main() -> int:
 
     if WEB:
         check_design_page()
+        check_recorder_page()
 
     print(f"smoke: {'all passed' if not failures else f'{len(failures)} failed'}")
     return 1 if failures else 0
 
 
+def launch(pw, args: list[str] | None = None):
+    """Playwright's Chromium, else the installed Edge, else Chrome (same order as the launcher)."""
+    from playwright.sync_api import Error as PlaywrightError
+
+    for channel in (None, "msedge", "chrome"):
+        try:
+            return pw.chromium.launch(channel=channel, args=args or [])
+        except PlaywrightError:
+            continue
+    return None
+
+
+def check_recorder_page() -> None:
+    """Record 2 s from a fake microphone at phone width, play it back, send it to the API and
+    get a 16 kHz WAV id back. Then a refused permission must show the right message."""
+    from playwright.sync_api import sync_playwright
+
+    fake_mic = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
+    with sync_playwright() as pw:
+        browser = launch(pw, fake_mic)
+        if browser is None:
+            check("/intake recorder", False, "no Chromium, Edge or Chrome for Playwright")
+            return
+        phone = {"width": 375, "height": 812}
+        ctx = browser.new_context(viewport=phone, permissions=["microphone"])
+        page = ctx.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(f"{WEB}/intake", wait_until="networkidle", timeout=90_000)
+        page.get_by_role("button", name="Record").click()
+        page.wait_for_selector("[data-phase=recording]", timeout=10_000)
+        page.wait_for_timeout(2200)
+        drew = page.evaluate(
+            "() => { const c = document.querySelector('[data-testid=visualiser]');"
+            " if (!c) return false;"
+            " const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;"
+            " return d.some((v, i) => i % 4 === 3 && v > 0); }"
+        )
+        page.get_by_role("button", name="Stop").click()
+        page.wait_for_selector("[data-testid=playback]", timeout=10_000)
+        page.get_by_role("button", name="Send to the API").click()
+        page.wait_for_selector("[data-testid=recorder-sent]", timeout=60_000)
+        status = page.get_by_test_id("recorder-status").inner_text()
+        overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        ctx.close()
+
+        # permission refused: the browser's own error, shown as our plain message
+        ctx = browser.new_context(viewport=phone)
+        ctx.add_init_script(
+            "navigator.mediaDevices.getUserMedia = () =>"
+            " Promise.reject(new DOMException('denied by test', 'NotAllowedError'));"
+        )
+        page = ctx.new_page()
+        page.goto(f"{WEB}/intake", wait_until="networkidle", timeout=90_000)
+        page.get_by_role("button", name="Record").click()
+        page.wait_for_selector("[data-testid=recorder-problem]", timeout=10_000)
+        problem = page.get_by_test_id("recorder-problem").get_attribute("data-problem")
+        browser.close()
+    check("/intake records a fake mic and the API converts it", "Received" in status, status)
+    check("/intake visualiser draws while recording", drew is True)
+    check("/intake has no page errors", not errors, "; ".join(errors)[:200])
+    check("/intake fits 375 px", overflow <= 0, f"overflow {overflow}px")
+    check("/intake explains a refused microphone", problem == "denied", str(problem))
+
+
 def check_design_page() -> None:
     """The style guide is a real page: render it like a phone and look for problems."""
-    from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
-        browser = None
-        for channel in (None, "msedge", "chrome"):  # same order as the launcher
-            try:
-                browser = pw.chromium.launch(channel=channel) if channel else pw.chromium.launch()
-                break
-            except PlaywrightError:
-                continue
+        browser = launch(pw)
         if browser is None:
             check("/design renders", False, "no Chromium, Edge or Chrome for Playwright")
             return

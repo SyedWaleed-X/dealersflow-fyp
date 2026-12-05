@@ -12,6 +12,8 @@ datasets/
 
 # built-in PostgreSQL data (tools/devkit/database.py), shared by every week
 .pgdata/
+# pg_dump backups and copies (tools/devkit/dbtools.py)
+.backups/
 
 # per-folder runtime + caches
 .data/

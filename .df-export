@@ -1,9 +1,10 @@
-Project files published by weekctl from week 2; edit the team repo, not here.
+Project files published by weekctl from week 3; edit the team repo, not here.
 .env.example
 .gitattributes
 .gitignore
 .python-version
 ARCHITECTURE.md
+CODEMAP.md
 PLAN.md
 RATIONALE.md
 README.md
@@ -18,6 +19,7 @@ backend/audio/__init__.py
 backend/audio/normalize.py
 backend/audio/synth.py
 backend/audio/transcribe.py
+backend/audio/vocab.py
 backend/core/__init__.py
 backend/core/config.py
 backend/core/gpu.py
@@ -25,6 +27,9 @@ backend/core/hardware.py
 backend/db/__init__.py
 backend/db/schema.py
 backend/db/schema.sql
+backend/db/session.py
+backend/eval/__init__.py
+backend/eval/wer.py
 backend/main.py
 backend/workflow/__init__.py
 backend/workflow/graph.py
@@ -32,11 +37,14 @@ backend/workflow/mapping.py
 backend/workflow/service.py
 backend/workflow/state.py
 backend/workflow/state_tables.md
+backend/workflow/task_lifecycle.md
+backend/workflow/tasks.py
 docker-compose.yml
 frontend/app/[section]/page.tsx
 frontend/app/design/page.tsx
 frontend/app/globals.css
 frontend/app/icon.svg
+frontend/app/intake/page.tsx
 frontend/app/layout.tsx
 frontend/app/page.tsx
 frontend/components/Aurora.tsx
@@ -45,6 +53,7 @@ frontend/components/PipelineFlow.tsx
 frontend/components/SystemCards.tsx
 frontend/components/SystemProvider.tsx
 frontend/components/TopBar.tsx
+frontend/components/VoiceRecorder.tsx
 frontend/components/ui/Badge.tsx
 frontend/components/ui/Button.tsx
 frontend/components/ui/Card.tsx
@@ -65,20 +74,27 @@ pytest.ini
 run_project.py
 scripts/asr_bench.py
 scripts/smoke.py
+scripts/wer_eval.py
 tests/test_api.py
 tests/test_audio.py
 tests/test_config.py
 tests/test_db_schema.py
+tests/test_db_session.py
 tests/test_design_system.py
 tests/test_gpu.py
 tests/test_integration.py
 tests/test_state_mapping.py
+tests/test_tasks.py
 tests/test_transcribe.py
+tests/test_wer.py
 tests/test_workflow.py
 tools/devkit/__init__.py
 tools/devkit/database.py
+tools/devkit/dbtools.py
 tools/devkit/jobs.py
 tools/devkit/launcher.py
 tools/devkit/preflight.py
 tools/py.bat
 uv.lock
+voice_references.tsv
+voice_script.md

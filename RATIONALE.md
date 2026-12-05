@@ -82,7 +82,7 @@ its entry once built and measured.
 | 2 | Sort the 10/50/90 outputs (no quantile crossing); report the interval score | E4 | 14 |
 | 3 | Calibrate on the latest pre-test month; recency-weighted conformal as an ablation | E5 | 12, 23 |
 | 4 | Rolling-origin evaluation (several newest-month folds), not one test month | E6 | 12 |
-| 5 | Meta Omnilingual ASR (`urd_Latn`) as a second speech baseline; test on UrduSpeech's code-switched set | B2 | 3, 21 |
+| 5 | Meta Omnilingual ASR (`urd_Latn`) as a second speech baseline; test on UrduSpeech's code-switched set. Week 3: its fairseq2 library has no native Windows support (WSL only), and no real notes yet, so moved to the first week with real recordings | B2 | 10, 21 |
 | 6 | DoRA as a third fine-tuning arm, several seeds | B5 | 19 |
 | 7 | `qwen3.5:2b` vs `qwen3:1.7b` on field accuracy for CPU-only laptops | C1 | 10 |
 | 8 | Re-check the Gemini model ID and SDK field (`response_format`) before cloud extraction | C2 | 10 |
@@ -96,8 +96,8 @@ its entry once built and measured.
 | 16 | Codec augmentation: re-encode training copies through Opus at low bitrates; keep only if WER drops | B6 | 17 |
 | 17 | Remove phone numbers and names from text before any cloud model call | C2, A4 | 10 |
 | 18 | Remove near-duplicate listings (cross-portal, re-listed) before any train/test split; report the count | E6 | 8 |
-| 19 | One database driver: SQLAlchemy async on psycopg 3, drop asyncpg unless a measurement shows a real gap | G3 | 3 |
-| 20 | RUN_ME: warn and offer to copy data when the database changes; `.pgdata` backup command; download link when winget is missing | G4, I3 | 3 |
+| 19 | One database driver: SQLAlchemy async on psycopg 3. Week 3: tested and reversed (psycopg async refuses Windows' default event loop, asyncpg faster); kept asyncpg | G3 | done |
+| 20 | RUN_ME: warn and offer to copy data when the database changes; `.pgdata` backup command; download link when winget is missing. Week 3: built (`tools/devkit/dbtools.py`), real copy tested | G4, I3 | done |
 | 21 | Keyword search (PostgreSQL full-text) vs EmbeddingGemma after the same SQL filters, on our listings | D1 | 12 |
 
 ## A. Product boundaries
@@ -375,6 +375,23 @@ its entry once built and measured.
   arXiv:2004.00088 ; arXiv:2503.21530
 - **Verdict:** keep.
 
+**B8. Vocabulary prompt for Whisper: initial_prompt vs hotwords (week 3).**
+- **Use:** a list of Lahore property words (societies, marla/kanal, lakh/crore, intiqal, NOC)
+  written in the Roman-Urdu spelling we want back, given to Whisper as a prompt.
+- **Compared:** read the installed faster-whisper 1.2.1 source: `initial_prompt` is placed before
+  the first 30 s window only, `hotwords` is added to every window, and both are cut to the last
+  223 tokens. No published result for Roman-Urdu property speech, so `scripts/wer_eval.py` runs
+  all three (none, initial_prompt, hotwords) on the same real notes, with language detection
+  on and forced to English.
+- **Hard questions:**
+  - *Could the prompt make Whisper invent words it heard nowhere?* Yes, prompts can bias
+    output; that is why "none" is always in the table and per-note results are saved.
+  - *Does the prompt fit?* Measured with Whisper's own tokenizer: 167 of 223 tokens.
+- **If it fails:** no prompt; vocabulary fixes move to the normaliser after decoding.
+- **Our evidence:** pending real voice notes (15 scripted lines asked for on 5 Dec 2026). No WER
+  is reported from synthetic voices.
+- **Verdict:** test on real notes before keeping.
+
 ## C. Extraction LLMs
 
 **C1. Local Qwen through Ollama, schema-constrained.**
@@ -627,21 +644,29 @@ its entry once built and measured.
   https://docs.langchain.com/oss/python/langgraph/persistence ; https://docs.temporal.io/workflows
 - **Verdict:** keep.
 
-**G3. PostgreSQL 17 (+ pgvector), psycopg 3 for admin, SQLAlchemy 2 async for the app.**
+**G3. PostgreSQL 17 (+ pgvector), psycopg 3 for admin, SQLAlchemy 2 async + asyncpg for the app.**
 - **Compared:** PostgreSQL 17 vs 18 (read the 18 release notes: async I/O, up to 3x faster reads;
   worth it later, not urgent); Docker vs a native install (ran both in week 2, same results;
   native is the default because Docker Desktop is slow on laptops); asyncpg vs psycopg async
   (both fine; psycopg 3 is what LangGraph's PostgresSaver uses).
 - **Hard questions:**
-  - *Why two database drivers (psycopg and asyncpg)?* Re-tested on 2 Dec 2026: there is no good
-    reason. LangGraph needs psycopg 3, and SQLAlchemy can run on psycopg 3 async as well
-    (`postgresql+psycopg://`). The app layer is written in week 3, so dropping asyncpg now costs
-    nothing. asyncpg is reported faster in its own benchmarks, but at our load (one dealer, a few
-    queries per note) that does not matter. Decision: one driver, unless a week-3 measurement
-    shows a real difference (adopt #19).
+  - *Why two database drivers (psycopg and asyncpg)?* On 2 Dec we planned to drop asyncpg and
+    use psycopg 3 for everything (adopt #19). Before building it in week 3 we tested it (5 Dec,
+    this PC, SQLAlchemy 2.1.9, psycopg 3.3.9, asyncpg 0.32.0, PostgreSQL 17.11, 2000 sequential
+    and 2000 pooled concurrent queries, two runs): psycopg's async mode **refuses Windows' default
+    event loop** ("cannot use the 'ProactorEventLoop'"), and its docs say to switch the whole
+    program to the selector loop, which on Windows cannot run asyncio subprocesses. On the
+    selector loop it worked but was slower (146-220 us per query, 653-700 ms for the pooled
+    batch) than asyncpg on the default loop (112-119 us, 288-293 ms). So the plan was reversed:
+    asyncpg for the app's async pool, psycopg only for sync admin steps and LangGraph's sync
+    saver. Two drivers, each where it fits, beat one driver plus an event-loop workaround on
+    every Windows PC.
+  - *Will LangGraph's async Postgres saver hit the same problem?* Yes, it uses psycopg async. The
+    checkpointer stays on the sync saver (run in a thread) or SQLite until that is solved.
   - *Why not PostgreSQL 18?* The built-in database (G4) ships 17, and both must match; we move
     when the built-in one does.
-- **If it fails:** keep asyncpg for the app if psycopg async shows a real problem in week 3.
+- **If it fails:** if asyncpg ever blocks us (a feature only psycopg has), switch the app to
+  psycopg async and set the selector event loop at startup, accepting no asyncio subprocesses.
 - **Our evidence (week 2):** schema applies twice with no change; 24 DB tests pass on the native
   install and on `pgvector/pgvector:0.8.6-pg17` in Docker. Docker is optional, never required.
 - **Sources:** https://www.postgresql.org/docs/release/17.0/ ;
@@ -649,8 +674,12 @@ its entry once built and measured.
   https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html ;
   https://docs.sqlalchemy.org/en/20/dialects/postgresql.html ;
   https://magicstack.github.io/asyncpg/current/ ; https://www.psycopg.org/psycopg3/docs/
-- **Verdict:** reconsider the driver: one driver (psycopg 3) from week 3 (adopt #19). Follow the
-  SQLAlchemy async caveats (no lazy loading, one session per task).
+- **Our evidence (week 3):** `backend/db/session.py` (pool 5 + 5 overflow, pre-ping, 30 min
+  recycle); 50 concurrent requests to `/api/system/database/ping` through the real app in 145 ms,
+  the pool never past its limit and empty after shutdown; a rollback-per-test fixture proves a
+  test's commits never leak into the next test.
+- **Verdict (5 Dec 2026):** keep asyncpg for the app (adopt #19 reversed with evidence). Follow
+  the SQLAlchemy async caveats (no lazy loading, `expire_on_commit=False`, one session per task).
 
 **G4. Zero-setup database: yours, else native :5432, else built-in `pgembed`.**
 - **Use:** `tools/devkit/database.py` picks, on every RUN_ME/RUN_TESTS: your `DF_DATABASE_URL`,
@@ -671,10 +700,10 @@ its entry once built and measured.
     is started differs. The same tests pass on both (evidence).
   - *`pgembed` is young (0.2.x); what if it is abandoned?* Our code never imports it outside this
     one file; the app only sees a normal PostgreSQL URL, so replacing it is one setting.
-  - *If someone later installs PostgreSQL, does their data move?* Not today: the launcher
-    switches to the installed one and the old data stays in `.pgdata`, with no warning. That is a
-    real gap, fixed by a warning plus an offer to copy the data, and a backup command (adopt #20).
-  - *Is `.pgdata` backed up?* Not yet; same fix (adopt #20).
+  - *If someone later installs PostgreSQL, does their data move?* Since week 3: RUN_ME notices the
+    switch, says the old data is still in `.pgdata`, and offers to copy it (`dbtools copy`, which
+    refuses if the target already has rows). Tested with a real built-in -> native copy.
+  - *Is `.pgdata` backed up?* `dbtools backup` writes a `pg_dump` to `.backups/` (week 3).
 - **If it fails:** a Docker or hosted PostgreSQL URL in `.env` (option 1).
 - **Our evidence (2 Dec 2026):** week 2 integrated, this PC (native 17.11): 129 tests + smoke pass.
   Same folder with `DF_NATIVE_DB=off` (built-in 17.9, fresh `.pgdata`): 129 tests + smoke pass,
@@ -685,6 +714,37 @@ its entry once built and measured.
   https://pypi.org/project/pgserver/
 - **Verdict:** keep; add the switch warning, data copy and backup (adopt #20). Native minor
   version (17.11) is newer than built-in (17.9); both are PostgreSQL 17, and the same tests pass.
+
+**G5. Background jobs: a PostgreSQL `task` table with `FOR UPDATE SKIP LOCKED` (week 3).**
+- **Use:** one `task` table (status, attempts, backoff time, error) and a claim query that takes
+  the oldest due job and skips rows another worker has locked. Rules for moving between states
+  live in one pure function (`transition()`), tested without a database.
+- **Compared:** searched "Postgres task queue SKIP LOCKED vs Celery Redis" (5 Dec 2026). Celery +
+  Redis is much faster at volume (one published benchmark: about 5000 vs 95 tasks a second on one
+  machine; vendor and blog numbers, not ours) but needs a Redis server, which Windows laptops do
+  not have and our zero-setup rule forbids. PostgreSQL queues (PgQueuer, Procrastinate, or a
+  plain table) are reported fine below about 100 tasks a second. We expect a few voice notes a
+  minute. Libraries vs our own table: a library hides its table; ours is what the dashboard will
+  read to show "transcribing, 2nd try", so we keep it small and visible.
+- **Why it won:** no extra server, transactions shared with the rest of our data, and enough
+  speed by two orders of magnitude.
+- **Hard questions:**
+  - *Can two workers take the same job?* Tested on real PostgreSQL: two workers, 40 jobs, each
+    taken exactly once; and a locked row is skipped, not waited for (`lock_timeout` 1 s).
+  - *What if a worker crashes mid-job?* The row stays `running`. Week 8 adds a timeout that puts
+    stale running jobs back in the queue; until then the dashboard shows them.
+  - *Why backoff with jitter?* So many failing jobs (say Ollama down) do not all retry in the
+    same second; the delay doubles (5 s, 10 s, ...) up to 5 minutes, half of it random.
+  - *Why text + CHECK and not an enum for status?* Values can be added and removed later without
+    rewriting the type; the CHECK still refuses anything unknown.
+- **If it fails:** PgQueuer (same database, more features); Celery + Redis only if volume ever
+  passes about 100 jobs a second.
+- **Our evidence (week 3):** 43 tests (every status/event pair, retries, backoff bounds, database
+  CHECKs, the two-worker race).
+- **Sources:** https://www.postgresql.org/docs/17/sql-select.html#SQL-FOR-UPDATE-SHARE ;
+  https://janbjorge.github.io/pgqueuer/ ;
+  https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/
+- **Verdict (5 Dec 2026):** keep.
 
 ## H. Frontend and accessibility
 
@@ -712,6 +772,31 @@ its entry once built and measured.
 - **If it fails:** a failing token is changed; the test stops it from coming back.
 - **Sources:** https://www.w3.org/TR/WCAG22/ ;
   https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html . **Verdict:** keep.
+
+**H3. Browser voice recorder: MediaRecorder + Web Audio, no library (week 3).**
+- **Use:** `getUserMedia` for the mic, `MediaRecorder` with the first format the browser supports
+  (WebM Opus, Ogg Opus, or MP4 on Safari), an `AnalyserNode` drawing live bars on a canvas, then
+  playback and upload to `/api/audio/normalize`, which converts any of them to 16 kHz WAV (B1).
+- **Compared:** wavesurfer.js (good for showing a finished file, extra weight, not built for a
+  live mic) vs our own canvas (about 40 lines) vs a CSS-only meter (no live shape). Spiked in
+  headless Edge with a fake microphone: 2 s recorded as 24.5 KB WebM Opus, live level read.
+- **Why it won:** no new dependency, and the format choice is explicit, so Safari works too.
+- **Hard questions:**
+  - *Does it work on a phone?* On https or localhost yes; on a plain `http://` LAN address the
+    browser hides the microphone API entirely (found in the spike), so the page says exactly
+    that instead of failing silently.
+  - *What if the user refuses permission, has no mic, or another app holds it?* Each browser
+    error maps to its own plain message; the refused case is tested in the smoke run.
+  - *Reduced motion?* Users who ask for it get a still level bar instead of moving bars.
+- **If it fails:** upload a recorded file instead (the intake page gets file drop in week 5).
+- **Our evidence (week 3):** smoke run in headless Edge at 375 px: records a fake mic, the
+  visualiser draws, the API returns 2.3 s converted to 16 kHz mono, a refused permission shows
+  the "denied" message, no page errors, no sideways scroll.
+- **Sources:** https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder ;
+  https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia ;
+  https://developer.mozilla.org/en-US/docs/Web/API/AnalyserNode ;
+  https://www.w3.org/TR/mediacapture-streams/
+- **Verdict (5 Dec 2026):** keep.
 
 ## I. Engineering tools
 
@@ -751,9 +836,8 @@ its entry once built and measured.
   - *It is a Windows .bat file; what about macOS or Linux?* The team is on Windows, so that is
     what is tested. On other systems `uv run python run_project.py` does the same work; it is
     not tested there, and we say so.
-  - *What if winget is missing (older Windows)?* RUN_ME names what is missing and asks to run
-    again, but today its message still suggests a winget command; it should give the download
-    page instead (found in this review, adopt #20).
+  - *What if winget is missing (older Windows)?* RUN_ME names what is missing and gives the
+    official download page (fixed in week 3, with a test).
 - **If it fails:** the plain commands still work: `uv sync`, `npm ci`, `uv run python
   run_project.py`.
 - **Our evidence (2 Dec 2026):** fresh clone of the public repo, no `.env`/`.venv`/

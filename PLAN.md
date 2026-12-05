@@ -9,7 +9,7 @@ W = Waleed, Rh = Rehan, Rm = Rehman, U = Umer, All = everyone. Tick a box only a
 ### Month 1 — foundations
 - [x] **W1 scaffolding + config engine** — W: FastAPI skeleton, Pydantic-Settings + .env local/cloud switch, git workflow, GPU/CUDA/PyTorch check · Rh: LangGraph state/persistence/interrupt prototype + shared state contract · Rm: Next.js 16 + Tailwind 4 layout shell · U: FFmpeg 16 kHz mono WAV for .ogg/.mp3/.m4a/.webm · integrated launcher + smoke
 - [x] W2 DB layer — W: schema.sql (enums, inventory, market_listings, B-tree, no agent name/phone) + docker compose verified · Rh: route payload <-> state mapping, per-step state tables · Rm: Cyber-Glass design system · U: Faster-Whisper CPU+GPU decode; agree record fields with Rh
-- [ ] W3 async pool + speech baseline — W: async SQLAlchemy 2 + asyncpg pool · Rh: task-lifecycle queue schemas · Rm: Web Audio visualizer + mic recorder · U: Roman-Urdu vocab prompt, first baseline WER
+- [x] W3 async pool + speech baseline — W: async SQLAlchemy 2 + asyncpg pool · Rh: task-lifecycle queue schemas · Rm: Web Audio visualizer + mic recorder · U: Roman-Urdu vocab prompt, first baseline WER (tools done; number waits for real recordings)
 - [ ] W4 scraping rules + prototype + VAD — W: robots/terms review, Playwright prototype ~500 Lahore listings, EXPLAIN ANALYZE · Rh: validators for incomplete records, malformed-scrape error contract · Rm: 60 FPS WebGL canvas, Inventory skeleton · U: Silero VAD tuning, spelling guide v0
 
 ### Month 2 — Lahore dataset, inflation, converters

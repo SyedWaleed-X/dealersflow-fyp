@@ -274,7 +274,8 @@ def setup(folder: Folder, command: str) -> None:
     frontend = pf.ensure_node_modules(ROOT) if folder.has_web else "not needed"
     if frontend == "failed":
         raise SystemExit(1)
-    db = database.prepare(folder.path)  # yours, native :5432, or the built-in one; schema applied
+    # yours, native :5432, or the built-in one; schema applied; may offer to copy old data
+    db = database.prepare(folder.path, interactive=command == "run" and pf._interactive())
 
     # 3. one summary of what this PC has
     gpu = pf.gpu_name()

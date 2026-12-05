@@ -131,13 +131,20 @@ def transcribe(
     *,
     language: str | None = None,
     initial_prompt: str | None = None,
+    hotwords: str | None = None,
     beam_size: int = 5,
 ) -> TranscriptRecord:
-    """Decode one WAV. language=None lets Whisper detect it (it reports what it heard)."""
+    """Decode one WAV. language=None lets Whisper detect it (it reports what it heard).
+    initial_prompt steers the first 30 s window only; hotwords is added to every window
+    (backend/audio/vocab.py builds both from the same vocabulary)."""
     t0 = time.perf_counter()
     try:
         segments, info = m.model.transcribe(
-            str(wav), language=language, initial_prompt=initial_prompt, beam_size=beam_size
+            str(wav),
+            language=language,
+            initial_prompt=initial_prompt,
+            hotwords=hotwords,
+            beam_size=beam_size,
         )
         segs = [  # faster-whisper decodes lazily: the work happens while iterating
             TranscriptSegment(

@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api import audio, system, workflow
 from backend.core.config import Settings, get_settings
+from backend.db.session import make_engine, make_sessionmaker
 from backend.workflow.graph import build_graph
 from backend.workflow.service import open_sqlite_checkpointer
 
@@ -20,7 +21,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         saver = open_sqlite_checkpointer(settings.data_dir / "workflow.sqlite")
         app.state.workflow = build_graph(saver)
+        # lazy engine: the API starts even when PostgreSQL is down; /api/system/database says so
+        app.state.db = make_engine(settings.database_url)
+        app.state.sessions = make_sessionmaker(app.state.db)
         yield
+        await app.state.db.dispose()
         saver.conn.close()
 
     app = FastAPI(title="DealersFlow.AI API", version=system.API_VERSION, lifespan=lifespan)

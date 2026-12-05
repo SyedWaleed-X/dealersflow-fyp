@@ -7,7 +7,7 @@
     schema.describe(dsn)            # tables, row counts, indexes, pgvector version
 
 Sync psycopg on purpose: these are one-off admin steps. The app's async pool
-(SQLAlchemy 2 + asyncpg) arrives in week 3 and reuses the same DF_DATABASE_URL.
+(SQLAlchemy 2 + asyncpg) is in session.py and reuses the same DF_DATABASE_URL.
 """
 
 from dataclasses import dataclass, field
@@ -18,8 +18,8 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 SCHEMA_SQL = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 1
-TABLES = ("inventory", "market_listings", "schema_version")
+SCHEMA_VERSION = 2  # 2: task table (week 3)
+TABLES = ("inventory", "market_listings", "task", "schema_version")
 CONNECT_TIMEOUT_S = 3
 
 

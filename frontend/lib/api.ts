@@ -32,8 +32,13 @@ export type DbStatus =
       schema_version: number | null;
       schema_current: boolean;
       rows: Record<string, number>;
+      pool?: DbPool; // the API's async pool (week 3)
     }
   | { reachable: false; error: string };
+
+export type DbPool =
+  | { ok: true; ping_ms: number; size: number; checked_out: number; overflow: number; max: number }
+  | { ok: false; error: string; size: number; checked_out: number; overflow: number; max: number };
 
 export async function getJson<T>(path: string, timeoutMs = 4000): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, { signal: AbortSignal.timeout(timeoutMs) });

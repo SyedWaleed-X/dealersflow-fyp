@@ -109,6 +109,13 @@ export default function SystemCards() {
                 .map(([t, n]) => `${t} ${n}`)
                 .join(" · ")}
             </p>
+            {db.pool && (
+              <p className="mt-1 font-mono text-[11px] text-muted">
+                {db.pool.ok
+                  ? `app pool ${db.pool.checked_out}/${db.pool.max} in use · ping ${db.pool.ping_ms} ms`
+                  : `app pool: ${db.pool.error}`}
+              </p>
+            )}
           </>
         ) : (
           <p className="text-sm text-rose">{db.error}</p>

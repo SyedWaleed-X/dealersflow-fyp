@@ -142,4 +142,29 @@ CREATE OR REPLACE TRIGGER inventory_updated_at
     BEFORE UPDATE ON inventory
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-INSERT INTO schema_version (version) VALUES (1) ON CONFLICT (version) DO NOTHING;
+-- Background jobs (week 3, Rehan): transcribe / extract / embed. A worker takes one with
+-- FOR UPDATE SKIP LOCKED (backend/workflow/tasks.py). status is text + CHECK, not an enum,
+-- because the lifecycle may still grow and enum values can't be removed later.
+CREATE TABLE IF NOT EXISTS task (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind         text        NOT NULL CHECK (kind ~ '^[a-z_]{2,40}$'),
+    payload      jsonb       NOT NULL DEFAULT '{}'::jsonb,
+    status       text        NOT NULL DEFAULT 'queued'
+                 CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+    attempts     smallint    NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    max_attempts smallint    NOT NULL DEFAULT 3 CHECK (max_attempts BETWEEN 1 AND 10),
+    run_after    timestamptz NOT NULL DEFAULT now(),
+    thread_id    text,
+    error        text        CHECK (length(error) <= 2000),
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    started_at   timestamptz,
+    finished_at  timestamptz,
+    CHECK (attempts <= max_attempts),
+    CHECK (status <> 'running' OR started_at IS NOT NULL),
+    CHECK ((status IN ('done', 'failed', 'cancelled')) = (finished_at IS NOT NULL))
+);
+-- only queued rows are ever searched for work, so the index holds only those
+CREATE INDEX IF NOT EXISTS task_queued_idx ON task (run_after, id) WHERE status = 'queued';
+CREATE INDEX IF NOT EXISTS task_thread_idx ON task (thread_id) WHERE thread_id IS NOT NULL;
+
+INSERT INTO schema_version (version) VALUES (1), (2) ON CONFLICT (version) DO NOTHING;

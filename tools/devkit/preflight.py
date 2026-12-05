@@ -27,6 +27,11 @@ from pathlib import Path
 
 WINGET_IDS = {"node": "OpenJS.NodeJS.LTS", "ffmpeg": "Gyan.FFmpeg"}
 TOOL_NAMES = {"node": "Node.js", "ffmpeg": "FFmpeg"}
+# for PCs without winget (older or trimmed-down Windows): the official download pages
+DOWNLOAD_PAGES = {
+    "node": "https://nodejs.org/en/download",
+    "ffmpeg": "https://ffmpeg.org/download.html",
+}
 STAMP = ".df-lock-sha256"
 KEY = "DF_GEMINI_API_KEY"
 SKIPPED = "DF_GEMINI_SKIPPED"
@@ -177,10 +182,12 @@ def install_missing(tools: list[str]) -> list[str]:
     names = " and ".join(TOOL_NAMES[t] for t in missing)
     if not (_interactive() and shutil.which("winget")):
         for t in missing:
-            _say(
-                f"{TOOL_NAMES[t]} is missing: install it (winget install -e --id {WINGET_IDS[t]})"
-                " and run again"
+            how = (
+                f"winget install -e --id {WINGET_IDS[t]}"
+                if shutil.which("winget")
+                else f"download it from {DOWNLOAD_PAGES[t]}"
             )
+            _say(f"{TOOL_NAMES[t]} is missing: {how}, then run again")
         return missing
     answer = input(f"[devkit] {names} not installed. Install now with winget? [Y/n] ")
     if answer.strip().lower() not in ("", "y", "yes"):
