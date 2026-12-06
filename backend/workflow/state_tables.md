@@ -7,16 +7,19 @@ tests/test_state_mapping.py checks these against the real graph, so they are cur
 
 | method | path | payload | mapping |
 |---|---|---|---|
-| POST | `/api/workflow/runs` | StartRun | source, raw_text (or transcript.text when empty), audio_path, transcript, lead -> first state; thread_id -> run config, not state |
+| POST | `/api/workflow/runs` | StartRun | source, raw_text (or transcript.text when empty), audio_path, transcript, lead, note_id, audio -> first state; thread_id -> run config, not state. The voice worker starts runs the same way (source voice, note_id, audio) |
 | POST | `/api/workflow/runs/{id}/resume` | Resume | review_fields pause: lead -> interrupt value; approve_draft pause: {approved} -> interrupt value; wrong half -> 422 |
-| GET | `/api/workflow/runs/{id}` | - | stage (or the pause kind), lead, draft, transcript, redrafts, history, errors -> RunStatus |
+| GET | `/api/workflow/runs/{id}` | - | stage (or the pause kind), lead, draft, transcript, redrafts, history, errors, note_id, extraction, attempts -> RunStatus |
 
 ## Per-step state
 
 | step | reads | writes | pauses for | stage | next |
 |---|---|---|---|---|---|
-| extract | lead | history, lead, redrafts, stage | - | started | review if any field is weak, else draft |
-| review | lead | history, lead | review_fields | needs_review while paused | draft |
+| transcribe | audio, note_id | attempts, history, raw_text, transcript | - | started (note status: transcribing) | extract (retried up to 3 times on 429/5xx/timeouts, then the task queue retries) |
+| extract | lead, note_id, raw_text | attempts, extraction, history, lead, redrafts, stage | - | started (note status: extracting) | validate |
+| validate | extraction, lead, note_id | errors, history, lead | - | unchanged | save |
+| save | extraction, lead, note_id, reviewed | history, stage | - | filed for price queries / visits / haggling, else unchanged | END if not a lead (filed); review if a field is weak and not reviewed; else draft |
+| review | lead | history, lead, reviewed | review_fields | needs_review while paused | save (again: the lead is now confirmed) |
 | draft | lead, redrafts | draft, history | - | unchanged | approval |
 | approval | draft, redrafts | history, redrafts, stage | approve_draft | awaiting_approval while paused, then approved / started / rejected | release if yes; draft if no and redrafts <= 2; END if no and out of retries |
 | release | - | history | - | approved | END (the dealer presses send in WhatsApp, we never do) |
@@ -25,8 +28,5 @@ tests/test_state_mapping.py checks these against the real graph, so they are cur
 
 | key | used from |
 |---|---|
-| source | kept for the audit trail and the extract prompt (week 10) |
-| raw_text | read by the real extract node (week 13) |
-| audio_path | read by the transcribe node (week 8) |
-| transcript | read by the real extract node (week 13) |
-| errors | appended by real nodes when a step fails (week 4 error contract) |
+| source | read by the START router (voice with audio -> transcribe), kept for the audit |
+| audio_path | week-1 field for a raw file path; voice runs now carry `audio` instead |

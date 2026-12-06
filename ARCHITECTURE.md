@@ -90,7 +90,7 @@ Keys may be added, never renamed (old checkpoints must load). `LeadRecord` field
 area_marla (float), phone, confidence{field: 0..1}. Pauses are `interrupt()` payloads with a
 `kind`: `review_fields` (answer: corrected `lead`) or `approve_draft` (answer: `approved`).
 Retry cap: 2 redrafts, then `rejected`. `release` only follows an explicit yes.
-Checkpointer: SQLite file `<folder>/.data/workflow.sqlite` now -> PostgresSaver in w13.
+Checkpointer: PostgresSaver since w04 (SQLite file only when PostgreSQL is down at startup).
 
 **HTTP** [w01]
 - `GET /health` -> `{status, version, model_mode}` (no I/O; launchers poll it)
@@ -126,13 +126,37 @@ segments[{start_s, end_s, text, avg_logprob, no_speech_prob}], model, device cud
 compute_type, decode_s}; state key `transcript` (added w02), `StartRun.transcript` fills
 `raw_text` when empty. `LeadRecord` gained optional `phase`.
 
+**Voice pipeline** [w04] — `POST /api/notes` (multipart `file`, form `source`
+mic|upload|whatsapp|sample) -> 202 `{id, new, duration_s, url}`: file saved content-named
+(`data_dir/notes/<sha256[:16]>.<ext>` + `.16k.wav`), `voice_note` row + `task(kind=transcribe,
+payload {note_id}, thread_id voice-<hex>)` in ONE transaction; same sha256 -> `{id: first, new:
+false}`. Worker (integrated, one thread) claims with SKIP LOCKED and runs the graph with
+`context=Deps` (backend/pipeline.py) and `durability="sync"`: transcribe -> extract -> validate
+-> save -> END (message not a lead, stage `filed`) | review (pause) -> save -> draft -> approval.
+Model nodes: RetryPolicy 3 tries (429/5xx/timeouts only), then the task backoff (5 s, 10 s,
+... 300 s, 3 attempts) continues the same thread; then note `failed` with the reason.
+Note status: queued -> transcribing -> extracting -> needs_review | saved | failed.
+Reads: `GET /api/notes`, `/api/notes/stats`, `/api/notes/{id}` (NoteDetail: transcript, lead,
+events[]), `/api/notes/{id}/audio`, `GET /api/leads?status=needs_review|confirmed|filed`,
+`GET /api/system/pipeline`. DB down on a read route -> 503 with the fix.
+Tables (schema v3): `voice_note`, `transcript` (text, roman_text, provider whisper|gemini,
+device cuda|cpu|cloud, decode_ms, segments), `lead` (message_type lead|price_query|negotiation|
+visit|other, intent buy|sell|rent|rent_out, ..., confidence{}, checks{field: why}, evidence
+[{field, quote}], extractor "provider/model", status needs_review|confirmed|filed),
+`run_event` (node, status ok|error|retry|fallback|paused|skipped, ms, detail). State keys added
+w04: note_id, audio{src, wav, duration_s}, extraction, attempts[+], reviewed.
+Models [w04]: ASR order gemini (`gemini-3.5-flash-lite`) -> whisper small (en, vocab prompt, VAD
+0.35, no carry-over); LLM order gemini (`gemini-3.1-flash-lite`) -> ollama qwen3.5:9b. Phone
+numbers masked before cloud extraction; numbers in a lead checked against the quoted words.
+Checkpoints: PostgresSaver on the sync psycopg pool; SQLite only if PostgreSQL is down at start.
+
 ## 5. Fallbacks
 | thing | primary | fallback |
 |---|---|---|
-| LLM | Qwen 3.5 9B via Ollama | Gemini (cloud, retry+backoff, model chain: 3.8-flash -> flash-latest) / qwen3:1.7b on weak PCs — Gemini 503'd for minutes on 22 Nov, so never cloud-only |
-| ASR | fine-tuned Whisper (if it wins, w21) | base large-v3-turbo + normalizer; CUDA -> CPU int8 (w8); Gemini |
+| LLM | Gemini 3.1 Flash-Lite (w04, DECISIONS 37) | Qwen 3.5 9B via Ollama (qwen3:1.7b on weak PCs); tried automatically per note, shown as `fallback` on the timeline |
+| ASR | Gemini 3.5 Flash-Lite (w04); fine-tuned Whisper if it wins (w21) | Whisper small, en + vocab prompt + VAD (WER 0.305 on our notes); CUDA -> CPU int8 |
 | price model | winner of ablations (w24) | CatBoost via registry promotion rule |
 | scraping | live Playwright crawl | offline CSV snapshot, circuit breaker (w8) |
-| checkpoints | Postgres (w13) | SQLite file (w01 prototype) |
+| checkpoints | PostgresSaver (w04, PLAN w13 pulled forward) | SQLite file when PostgreSQL is down at startup |
 | GPU | RTX 3060 CUDA 13.2 wheels | CPU (no `train` group) |
 | Docker | native Postgres 17 on Windows | docker compose pgvector image on :5433 (verified w02, same tests pass on both) |

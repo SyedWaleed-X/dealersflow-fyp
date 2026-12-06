@@ -31,6 +31,7 @@ SENTENCES = [
 
 
 def main(argv: list[str]) -> int:
+    """Run the benchmark and print the table."""
     model = argv[argv.index("--model") + 1] if "--model" in argv else get_settings().whisper_model
     folder = next((Path(a) for a in argv if not a.startswith("--") and a != model), None)
     out = DATA / "normalized"

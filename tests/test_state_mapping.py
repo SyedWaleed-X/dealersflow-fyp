@@ -1,5 +1,6 @@
 """Route payload <-> state mapping, and the per-step tables checked against the real graph."""
 
+import inspect
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,15 @@ def test_start_payload_becomes_json_native_state():
     state = mapping.start_to_state(StartRun(thread_id="a", source="form", lead=confident()))
     assert state["lead"]["intent"] == "buy"  # enum dumped to its value, not Intent.BUY
     assert state["lead"]["phase"] == "Phase 6"
-    assert set(state) == {"source", "raw_text", "audio_path", "transcript", "lead"}
+    assert set(state) == {
+        "source",
+        "raw_text",
+        "audio_path",
+        "transcript",
+        "lead",
+        "note_id",
+        "audio",
+    }
     assert "thread_id" not in state  # config, not state
 
 
@@ -72,7 +81,7 @@ def test_transcript_fills_raw_text_only_when_text_is_empty():
     ("payload", "error"),
     [
         ({"source": "form"}, "needs `lead`"),
-        ({"source": "voice"}, "needs `audio_path` or `transcript`"),
+        ({"source": "voice"}, "needs `audio`, `audio_path` or `transcript`"),
     ],
 )
 def test_mislabelled_source_is_refused(payload, error):
@@ -143,8 +152,11 @@ def tracked(monkeypatch):
     writes: dict[str, set[str]] = {s.node: set() for s in mapping.STEPS}
 
     def wrap(name, fn):
-        def node(state):
-            out = fn(TrackedState(state, reads[name]))
+        takes_runtime = "runtime" in inspect.signature(fn).parameters
+
+        def node(state, runtime):
+            tracked_state = TrackedState(state, reads[name])
+            out = fn(tracked_state, runtime) if takes_runtime else fn(tracked_state)
             writes[name].update(out)
             return out
 
@@ -169,6 +181,16 @@ def drive_every_path(g) -> None:
     start_run(g, StartRun(thread_id="p3", source="form", lead=confident()))
     resume_run(g, "p3", Resume(approved=False))
     resume_run(g, "p3", Resume(approved=True))
+    # 4. voice note (fake models): transcribe -> extract -> validate -> save -> review -> save
+    from tests.test_voice_graph import AUDIO, Recorder, extraction
+
+    rec = Recorder()
+    voice = StartRun(thread_id="p4", source="voice", note_id="note-abcdefabcdef", audio=AUDIO)
+    start_run(g, voice, rec.deps())
+    resume_run(g, "p4", Resume(lead=LeadRecord(**FULL)), rec.deps())
+    # 5. voice note that is not a lead: filed after save
+    rec = Recorder(extraction_result=extraction("visit", intent=None))
+    start_run(g, voice.model_copy(update={"thread_id": "p5"}), rec.deps())
 
 
 def test_step_table_lists_exactly_what_each_node_reads_and_writes(tracked):

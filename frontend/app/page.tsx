@@ -1,4 +1,5 @@
 import { ArrowRight, Cpu, ShieldCheck, Sparkles } from "lucide-react";
+import { GlField } from "@/components/GlField";
 import HeroDemo from "@/components/HeroDemo";
 import PipelineFlow from "@/components/PipelineFlow";
 import SystemCards from "@/components/SystemCards";
@@ -46,7 +47,10 @@ export default function Overview() {
             </ButtonLink>
           </div>
         </div>
-        <HeroDemo />
+        <div className="relative isolate">
+          <GlField className="absolute inset-0 -z-10 size-full" />
+          <HeroDemo />
+        </div>
       </section>
 
       <SystemCards />

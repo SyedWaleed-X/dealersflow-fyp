@@ -14,6 +14,8 @@ import httpx
 
 @dataclass(frozen=True)
 class Hardware:
+    """What this PC has: NVIDIA GPU, VRAM, Ollama models."""
+
     gpu_name: str | None = None
     vram_gb: float = 0.0
     ollama_models: frozenset[str] | None = None  # None = Ollama not running / not installed
@@ -23,6 +25,7 @@ class Hardware:
 
 
 def detect_gpu() -> tuple[str | None, float]:
+    """GPU name and VRAM from nvidia-smi, or (None, 0)."""
     if os.environ.get("DF_GPU", "").lower() == "off" or not shutil.which("nvidia-smi"):
         return None, 0.0
     try:
@@ -44,6 +47,7 @@ def detect_gpu() -> tuple[str | None, float]:
 
 
 def detect_ollama_models(url: str, timeout: float = 1.0) -> frozenset[str] | None:
+    """Models pulled in Ollama, empty if Ollama is not running."""
     try:
         resp = httpx.get(f"{url}/api/tags", timeout=timeout)
         resp.raise_for_status()
@@ -53,5 +57,6 @@ def detect_ollama_models(url: str, timeout: float = 1.0) -> frozenset[str] | Non
 
 
 def detect(ollama_url: str) -> Hardware:
+    """Everything auto mode needs to know about this PC (under 1 s)."""
     name, vram = detect_gpu()
     return Hardware(gpu_name=name, vram_gb=vram, ollama_models=detect_ollama_models(ollama_url))

@@ -44,12 +44,23 @@ VARIANTS = {
     "thoda": "thora",
     "bohot": "bohat",
     "bahut": "bohat",
+    # week 4: variants seen in the real Gemini / Whisper transcripts of our 15 notes
+    "hun": "hoon",
+    "sham": "shaam",
+    "karod": "crore",
+    "dai": "dhaai",
+    "marle": "marla",
+    "paach": "panch",
+    "pachtar": "pachattar",
+    "achi": "acchi",
+    "achhi": "acchi",
 }
 # number words (English and Roman Urdu) -> digits, so "6", "six" and "chhe" all match. "do" is
 # also "give" in Urdu; both sides are mapped the same way, so it only matters if they disagree.
 NUMBERS = {
     "one": "1",
     "ek": "1",
+    "aik": "1",
     "two": "2",
     "do": "2",
     "three": "3",
@@ -85,6 +96,7 @@ _NOT_WORD = re.compile(r"[^\w\s]")
 
 
 def normalise(text: str) -> list[str]:
+    """Lower-case words with one spelling per word and numbers as digits."""
     t = text.lower()
     t = _DOTTED.sub(lambda m: m.group(0).replace(".", ""), t)
     t = _NOT_WORD.sub(" ", t.replace("'", ""))
@@ -102,6 +114,8 @@ def raw_words(text: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Score:
+    """Edit counts and rates between a reference and a hypothesis."""
+
     ref_words: int
     substitutions: int
     deletions: int
@@ -140,6 +154,7 @@ ZERO = Score(0, 0, 0, 0, 0, 0)
 
 
 def score(reference: str, hypothesis: str, *, normalised: bool = True) -> Score:
+    """WER and CER of `hypothesis` against `reference`."""
     split = normalise if normalised else raw_words
     ref, hyp = split(reference), split(hypothesis)
     counts = {"replace": 0, "delete": 0, "insert": 0}

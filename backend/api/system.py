@@ -72,3 +72,21 @@ async def database(request: Request, settings: SettingsDep) -> dict:
 async def database_ping(request: Request) -> dict:
     """Cheap enough to poll: one SELECT 1 through the pool, plus the pool's numbers."""
     return await session.ping(request.app.state.db)
+
+
+@router.get("/api/system/pipeline")
+def pipeline(request: Request, settings: SettingsDep) -> dict:
+    """Voice pipeline truth: where checkpoints live, worker health, model order."""
+    worker = getattr(request.app.state, "worker", None)
+    return {
+        "checkpoints": getattr(request.app.state, "checkpoints", None),
+        "worker": worker.status() if worker else None,
+        "asr_order": settings.asr_order,
+        "llm_order": settings.llm_order,
+        "asr_model": settings.gemini_asr_model
+        if settings.asr_order[0] == "gemini"
+        else settings.whisper_model,
+        "llm_model": settings.gemini_model
+        if settings.llm_order[0] == "gemini"
+        else settings.ollama_model,
+    }

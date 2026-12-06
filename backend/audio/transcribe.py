@@ -92,11 +92,23 @@ def pick_device(requested: str, cuda_devices: int) -> str:
 
 @dataclass
 class LoadedModel:
+    """A loaded Whisper model with the device and precision it really got."""
+
     model: WhisperModel
     name: str
     device: str
     compute_type: str
     load_s: float
+
+
+# Silero VAD for short voice notes (faster-whisper VadOptions names). The defaults are made for
+# long recordings (2 s of silence before a cut, 400 ms padding); a 5-15 s WhatsApp note has
+# short pauses, so we cut on 500 ms and pad less, and listen for quieter speech (0.35).
+# scripts/vad_eval.py has the numbers (small: WER 0.341 -> 0.305 with NO_CARRY below).
+VAD_TUNED = {"threshold": 0.35, "min_silence_duration_ms": 500, "speech_pad_ms": 200}
+# Don't feed one window's text into the next, and refuse 3-word repeats: this is what stops
+# large-v3-turbo's runaway "I I I ..." (insertions 43 -> 11, WER 0.740 -> 0.471, 4x faster).
+NO_CARRY = {"condition_on_previous_text": False, "no_repeat_ngram_size": 3}
 
 
 def load(
@@ -105,6 +117,7 @@ def load(
     compute_type: str | None = None,
     models_dir: Path | None = None,
 ) -> LoadedModel:
+    """Load a faster-whisper model on the best available device (CUDA, else CPU)."""
     add_cuda_dll_dirs()
     chosen = pick_device(device, cuda_devices())
     ctype = compute_type or COMPUTE_TYPE[chosen]
@@ -133,10 +146,15 @@ def transcribe(
     initial_prompt: str | None = None,
     hotwords: str | None = None,
     beam_size: int = 5,
+    vad: dict | None = None,
+    condition_on_previous_text: bool = True,
+    no_repeat_ngram_size: int = 0,
 ) -> TranscriptRecord:
     """Decode one WAV. language=None lets Whisper detect it (it reports what it heard).
     initial_prompt steers the first 30 s window only; hotwords is added to every window
-    (backend/audio/vocab.py builds both from the same vocabulary)."""
+    (backend/audio/vocab.py builds both from the same vocabulary).
+    vad: Silero VAD options (faster-whisper VadOptions names, e.g. VAD_TUNED) to cut silence
+    before decoding; None = off. Week 4 scripts/vad_eval.py measured which settings help."""
     t0 = time.perf_counter()
     try:
         segments, info = m.model.transcribe(
@@ -145,6 +163,10 @@ def transcribe(
             initial_prompt=initial_prompt,
             hotwords=hotwords,
             beam_size=beam_size,
+            vad_filter=vad is not None,
+            vad_parameters=vad,
+            condition_on_previous_text=condition_on_previous_text,
+            no_repeat_ngram_size=no_repeat_ngram_size,
         )
         segs = [  # faster-whisper decodes lazily: the work happens while iterating
             TranscriptSegment(

@@ -37,6 +37,8 @@ def start_to_state(req: StartRun) -> dict:
         "audio_path": req.audio_path,
         "transcript": req.transcript.model_dump(mode="json") if req.transcript else None,
         "lead": req.lead.model_dump(mode="json") if req.lead else None,
+        "note_id": req.note_id,
+        "audio": req.audio,
     }
 
 
@@ -70,11 +72,16 @@ def state_to_status(thread_id: str, values: dict, interrupts: Sequence) -> RunSt
         redrafts=values.get("redrafts", 0),
         history=values.get("history", []),
         errors=values.get("errors", []),
+        note_id=values.get("note_id"),
+        extraction=values.get("extraction"),
+        attempts=values.get("attempts", []),
     )
 
 
 @dataclass(frozen=True)
 class Route:
+    """One API route and how its payload maps to state."""
+
     method: str
     path: str
     payload: str
@@ -86,8 +93,9 @@ ROUTES = (
         "POST",
         "/api/workflow/runs",
         "StartRun",
-        "source, raw_text (or transcript.text when empty), audio_path, transcript, lead -> "
-        "first state; thread_id -> run config, not state",
+        "source, raw_text (or transcript.text when empty), audio_path, transcript, lead, "
+        "note_id, audio -> first state; thread_id -> run config, not state. The voice "
+        "worker starts runs the same way (source voice, note_id, audio)",
     ),
     Route(
         "POST",
@@ -100,14 +108,16 @@ ROUTES = (
         "GET",
         "/api/workflow/runs/{id}",
         "-",
-        "stage (or the pause kind), lead, draft, transcript, redrafts, history, errors "
-        "-> RunStatus",
+        "stage (or the pause kind), lead, draft, transcript, redrafts, history, errors, "
+        "note_id, extraction, attempts -> RunStatus",
     ),
 )
 
 
 @dataclass(frozen=True)
 class Step:
+    """One graph node: the keys it reads and writes, where it goes next."""
+
     node: str
     reads: frozenset[str]
     writes: frozenset[str]
@@ -122,19 +132,43 @@ def _keys(*names: str) -> frozenset[str]:
 
 STEPS = (
     Step(
-        "extract",
-        reads=_keys("lead"),
-        writes=_keys("lead", "stage", "redrafts", "history"),
+        "transcribe",
+        reads=_keys("note_id", "audio"),
+        writes=_keys("transcript", "raw_text", "attempts", "history"),
         pauses=None,
-        next="review if any field is weak, else draft",
-        stage="started",
+        next="extract (retried up to 3 times on 429/5xx/timeouts, then the task queue retries)",
+        stage="started (note status: transcribing)",
+    ),
+    Step(
+        "extract",
+        reads=_keys("note_id", "raw_text", "lead"),
+        writes=_keys("lead", "extraction", "stage", "redrafts", "attempts", "history"),
+        pauses=None,
+        next="validate",
+        stage="started (note status: extracting)",
+    ),
+    Step(
+        "validate",
+        reads=_keys("note_id", "lead", "extraction"),
+        writes=_keys("lead", "errors", "history"),
+        pauses=None,
+        next="save",
+        stage="unchanged",
+    ),
+    Step(
+        "save",
+        reads=_keys("note_id", "lead", "extraction", "reviewed"),
+        writes=_keys("stage", "history"),
+        pauses=None,
+        next="END if not a lead (filed); review if a field is weak and not reviewed; else draft",
+        stage="filed for price queries / visits / haggling, else unchanged",
     ),
     Step(
         "review",
         reads=_keys("lead"),
-        writes=_keys("lead", "history"),
+        writes=_keys("lead", "reviewed", "history"),
         pauses="review_fields",
-        next="draft",
+        next="save (again: the lead is now confirmed)",
         stage="needs_review while paused",
     ),
     Step(
@@ -163,17 +197,16 @@ STEPS = (
     ),
 )
 
-# keys set once from the start payload and not read by any node yet (real nodes: week 8-13)
+# keys set once from the start payload and not read by any node (routers may read them)
 CARRIED_ONLY = {
-    "source": "kept for the audit trail and the extract prompt (week 10)",
-    "raw_text": "read by the real extract node (week 13)",
-    "audio_path": "read by the transcribe node (week 8)",
-    "transcript": "read by the real extract node (week 13)",
-    "errors": "appended by real nodes when a step fails (week 4 error contract)",
+    "source": "read by the START router (voice with audio -> transcribe), kept for the audit",
+    "audio_path": "week-1 field for a raw file path; voice runs now carry `audio` instead",
 }
 
 
 def render_markdown() -> str:
+    """The route and step tables as markdown (state_tables.md)."""
+
     def cell(keys: frozenset[str]) -> str:
         return ", ".join(sorted(keys)) or "-"
 

@@ -85,16 +85,16 @@ its entry once built and measured.
 | 5 | Meta Omnilingual ASR (`urd_Latn`) as a second speech baseline; test on UrduSpeech's code-switched set. Week 3: its fairseq2 library has no native Windows support (WSL only), and no real notes yet, so moved to the first week with real recordings | B2 | 10, 21 |
 | 6 | DoRA as a third fine-tuning arm, several seeds | B5 | 19 |
 | 7 | `qwen3.5:2b` vs `qwen3:1.7b` on field accuracy for CPU-only laptops | C1 | 10 |
-| 8 | Re-check the Gemini model ID and SDK field (`response_format`) before cloud extraction | C2 | 10 |
+| 8 | Re-check the Gemini model ID and SDK field (`response_format`) before cloud extraction. Week 4: models listed live with our key, REST `responseJsonSchema` + `thinkingLevel` used and measured | C2 | done |
 | 9 | EmbeddingGemma task prompts (`task: search result | query:` / `title: ... | text:`) | D1 | 12 |
 | 10 | pgvector `hnsw.iterative_scan` for filtered queries | D2 | 13 |
 | 11 | Extension built with the four safeguards in A2, plus an in-product notice | A2 | 17-19 |
 | 12 | Extension on mobile: spike Firefox + Edge on Android (desktop site), iPhone best-effort; one cross-browser build | A2 | 17 |
-| 13 | Gemini audio transcription on our own test set, as a reference number only (no personal data sent) | B2 | 21 |
+| 13 | Gemini audio transcription on our own test set. Week 4: done on the 15 notes (B9), and it became the main speech model on the user's decision | B9 | done |
 | 14 | On a real CPU laptop: whisper.cpp vs faster-whisper int8 (small and turbo), plus `BatchedInferencePipeline` | B3 | 8 |
 | 15 | Speaker-disjoint test set: no speaker in both training and test; WER vs hours (learning curve) | B5, B7 | 17 |
 | 16 | Codec augmentation: re-encode training copies through Opus at low bitrates; keep only if WER drops | B6 | 17 |
-| 17 | Remove phone numbers and names from text before any cloud model call | C2, A4 | 10 |
+| 17 | Remove phone numbers and names from text before any cloud model call. Week 4: phone numbers masked (tests/test_privacy.py); names still open; audio can't be masked (paid key or local mode) | C2, A4 | 4 (phones), 10 (names) |
 | 18 | Remove near-duplicate listings (cross-portal, re-listed) before any train/test split; report the count | E6 | 8 |
 | 19 | One database driver: SQLAlchemy async on psycopg 3. Week 3: tested and reversed (psycopg async refuses Windows' default event loop, asyncpg faster); kept asyncpg | G3 | done |
 | 20 | RUN_ME: warn and offer to copy data when the database changes; `.pgdata` backup command; download link when winget is missing. Week 3: built (`tools/devkit/dbtools.py`), real copy tested | G4, I3 | done |
@@ -192,10 +192,20 @@ its entry once built and measured.
     for permission. More than one portal is used so one loss does not end the dataset.
   - *Does storing listings break privacy?* We keep only property facts (area, size, price,
     date); the people who posted them are not stored, and the database refuses phone numbers.
-- **If it fails:** a smaller dataset from the allowed portals, reported as such, plus listings
-  dealers enter themselves.
-- **Sources:** RFC 9309 (2022), https://www.rfc-editor.org/rfc/rfc9309
-- **Verdict:** keep.
+- **Our evidence (week 4, read 6 Dec 2026):** robots.txt leaves listing pages open on Zameen,
+  Graana and OLX, but Zameen's terms (2.17) forbid "automated software ... spiders, robots,
+  crawlers, data mining tools" without consent, OLX's terms forbid automated means "to download
+  or scrape data" (and OLX has gone to court over scraping), and Graana's forbid copying and
+  republishing its content. So none of the three may be crawled as planned. Public datasets
+  exist (Kaggle / opendata.com.pk, Zameen-derived, labelled CC0 / CC BY, 2018-2025) and the
+  Zameen Price Index is public to read; both carry the caveat that the uploader chose the licence.
+- **If it fails:** a smaller dataset from the allowed sources, reported as such, plus listings
+  dealers enter themselves, plus written permission from a portal if we get it.
+- **Sources:** RFC 9309 (2022), https://www.rfc-editor.org/rfc/rfc9309 ;
+  https://www.zameen.com/terms.html ; https://www.graana.com/terms ;
+  https://help.olx.com.pk/hc/en-us/articles/35615763019793-What-are-the-terms-of-use
+- **Verdict:** keep the rule; crawling paused until the user and Sir decide the data source
+  (DECISIONS 40).
 
 **A4. Privacy and the law.**
 - **Use:** data minimisation by design: store only what a step needs; client phone numbers only
@@ -312,10 +322,15 @@ its entry once built and measured.
     real notes in week 4, and WER is compared with and without VAD on the same notes.
   - *Why bother on short notes?* Whisper is known to invent text on silence; skipping silence
     also saves decode time on long, pause-heavy notes.
+- **Our evidence (week 4, 15 real notes, scripts/vad_eval.py):** Whisper small, English + vocab
+  prompt: VAD off 0.341, default 0.336, threshold 0.35 + 500 ms silence + 200 ms pad 0.318, and
+  that plus no carry-over between windows (`condition_on_previous_text=False`,
+  `no_repeat_ngram_size=3`) 0.305. large-v3-turbo: off 0.740, the same setting 0.471 with
+  insertions 43 -> 11 (its runaway "I I I ..." on note 04) and 4x faster.
 - **If it fails:** turn it off (`vad_filter=False`) if it raises WER on our notes.
 - **Sources:** https://github.com/snakers4/silero-vad (v6.3; MIT per its LICENSE file, which we
-  cite over a conflicting badge on the page).
-- **Verdict:** keep; tune thresholds on real notes in week 4.
+  cite over a conflicting badge on the page); faster-whisper 1.2.1 source (VadOptions).
+- **Verdict:** keep, with threshold 0.35 and no carry-over (Whisper is now the fallback, B9).
 
 **B5. Fine-tuning: full vs LoRA vs DoRA (weeks 17-19).**
 - **Use:** train Whisper further on our own Roman-Urdu voice notes, comparing three ways of
@@ -388,9 +403,41 @@ its entry once built and measured.
     output; that is why "none" is always in the table and per-note results are saved.
   - *Does the prompt fit?* Measured with Whisper's own tokenizer: 167 of 223 tokens.
 - **If it fails:** no prompt; vocabulary fixes move to the normaliser after decoding.
-- **Our evidence:** pending real voice notes (15 scripted lines asked for on 5 Dec 2026). No WER
-  is reported from synthetic voices.
-- **Verdict:** test on real notes before keeping.
+- **Our evidence (6 Dec 2026, the 15 real notes, one speaker, desktop mic, WER after
+  normalisation):** small: auto 1.664 / 0.399 prompt / 0.426 hotwords; en 0.848 / 0.341 / 0.341;
+  ur 1.022 / 0.713 / 0.722. large-v3-turbo: auto 1.000 / 0.857 / 0.789; en 0.982 / 0.596 /
+  1.206; ur 1.063 / 1.117 / 1.058. The prompt helps a lot (small en 0.848 -> 0.341); hotwords
+  are no better and once made turbo much worse (insertions). Forcing "ur" gives Urdu script,
+  which can't match a Roman reference. Every transcript is in .data/wer_*.json.
+- **Verdict:** keep `initial_prompt` with English output for the Whisper path; Whisper itself is
+  now the fallback (B9).
+
+**B9. Gemini Flash-Lite as the main speech model, Whisper as the offline fallback (week 4).**
+- **Use:** the original voice note goes to `gemini-3.5-flash-lite` with an instruction to write
+  Roman Urdu and our vocabulary; if it fails (429, 503, offline, no key) local Whisper small runs.
+- **Compared (15 real notes, WER vs the script, scripts/wer_eval.py):** Whisper small / large-v3-
+  turbo x language auto / en / ur x no prompt / initial_prompt / hotwords (18 runs): best small +
+  en + prompt 0.341, turbo best 0.596, auto-language runs 0.79-1.66 (it answers in English
+  translation, Urdu script or Hindi script). Gemini: 3.5-transcribe 0.915 (ignores instructions,
+  writes Urdu/Hindi script; its docs list no Urdu), 3.8-flash and flash-latest timed out (90 s
+  queue that day), 3.6-flash 0.256 with 4 timeouts, 3.1-flash-lite 0.076 (~4 s), 3.5-flash-lite
+  0.090 (~1.5 s).
+- **Why it won:** Whisper cannot be asked for Roman Urdu; Gemini can, and is 4x more accurate on
+  our notes. 3.5 over 3.1 Flash-Lite: 2.6x faster for ~3 words more error on 15 notes.
+- **Hard questions:**
+  - *One speaker, a desktop mic, scripted lines: is 0.090 real?* It is real for these notes and
+    optimistic for dealers on phones in traffic. Round 1 recordings (week 10, 4 speakers, quiet
+    and noisy) re-test this choice; the numbers will be reported even if they are worse.
+  - *Isn't this the end of fine-tuning Whisper?* No: the research question (weeks 17-19) is
+    whether our own fine-tuned Whisper closes the gap offline. Gemini is now the baseline to beat.
+  - *Privacy?* Audio can't be masked like text. Real client notes need a paid key (free-tier
+    content may be used by Google), or `DF_MODEL_MODE=local`. Written into C2 and DECISIONS 37.
+  - *Free-tier limits?* 15 requests a minute per model; measured: the fallback carried notes 10,
+    13 and 15 through 429/503 in a live run. Using a different model for extraction doubles it.
+- **If it fails:** Whisper small (WER 0.305 with B4 settings) and a review of every lead.
+- **Sources:** https://aistudio.google.com/docs/audio ; https://aistudio.google.com/docs/thinking ;
+  https://aistudio.google.com/docs/models/gemini-3.5-transcribe ; our .data/wer_*.json files.
+- **Verdict:** keep; re-run on round 1 recordings (week 10).
 
 ## C. Extraction LLMs
 
@@ -416,9 +463,15 @@ its entry once built and measured.
   fallback (C2) by default.
 - **Sources:** arXiv:2505.09388 ; https://huggingface.co/Qwen/Qwen3.5-9B ;
   https://docs.ollama.com/capabilities/structured-outputs
-- **Verdict:** keep 9b; measure `qwen3.5:2b` vs `qwen3:1.7b` (adopt #7).
+- **Our evidence (week 4, scripts/extract_eval.py, hand labels for 15 notes):** field accuracy
+  on the script text: Qwen3.5 9B 0.932 (median 15.8 s), Gemini 3.5 Flash-Lite 0.971 (1.3 s),
+  3.1 Flash-Lite 0.990 (2.5 s). From real Gemini transcripts: Qwen 0.922, both Flash-Lites 0.981.
+  From Whisper transcripts (fully offline): Qwen 0.893, Gemini 0.961. Qwen runs at 28 tokens/s
+  on the RTX 3060 with thinking off; the time is ~370 output tokens of JSON, not thinking.
+- **Verdict:** keep 9b as the offline fallback (week 4: Gemini is first, C2); measure
+  `qwen3.5:2b` vs `qwen3:1.7b` (adopt #7).
 
-**C2. Gemini as the cloud fallback.**
+**C2. Gemini first (since week 4), local models as the fallback.**
 - **Compared:** read the Gemini models and structured-output pages as served on 2 Dec 2026: they
   list Gemini 4 models and stable 3.x Flash models, route retired 2.x IDs elsewhere, and take the
   schema in `response_format`. Same Pydantic contract as C1.
@@ -428,14 +481,17 @@ its entry once built and measured.
     to unpaid services may be used to improve Google's products and seen by human reviewers.
     So phone numbers and names are removed before any cloud call (adopt #17), and a paid key
     (which the terms exclude from this) is the advice for real use.
-  - *What if Gemini is down or rate-limited?* Already happened in week 1 (HTTP 503). It is a
-    fallback, not the main path; the local model is tried first on PCs that can run it.
+  - *What if Gemini is down or rate-limited?* Happened in week 1 (503) and in the week-4 live
+    run (429 and 503): the local model took over and every note still became a lead. Week 4
+    made Gemini first on the user's decision, backed by C1/B9 numbers (DECISIONS 37).
   - *Model names keep changing.* The model ID lives in config, and is re-checked before use
     (adopt #8).
 - **If it fails:** fall back to the small local model and mark the lead "needs review".
 - **Sources:** https://aistudio.google.com/docs/structured-output ;
   https://aistudio.google.com/docs/models ; https://ai.google.dev/gemini-api/terms
-- **Verdict:** keep as fallback; re-check IDs (adopt #8); strip personal data first (adopt #17).
+- **Our evidence (week 4):** phone numbers are masked before any text goes to Gemini
+  (tests/test_privacy.py); audio cannot be masked, so the paid-key advice now matters more.
+- **Verdict:** keep, now first; re-check IDs (adopt #8); text masked (adopt #17 done for text).
 
 ## D. Matching
 
@@ -639,9 +695,17 @@ its entry once built and measured.
     for hours, and must survive a restart; that is exactly what the checkpointer gives us.
 - **If it fails:** a small hand-written state machine storing the same JSON state in PostgreSQL.
 - **Our evidence:** week 1, a run resumes in a new process; week 2, every node's reads and writes
-  checked against the state tables.
+  checked against the state tables. Week 4 (tests/test_voice_graph.py, real PostgresSaver):
+  with `durability="sync"`, a run that crashes in `save` resumes there and does NOT call
+  transcribe or extract again; a 503 twice is retried inside the node (RetryPolicy, custom
+  `retry_on`, because the default does not retry 429); an outage longer than 3 tries goes back
+  to the task queue with backoff and the next try continues the same thread; a bad key stops at
+  once. Models are injected through the run context (`Deps`), so the graph has no import of
+  Gemini, Whisper or PostgreSQL. Checkpoints live in PostgreSQL (langgraph-checkpoint-postgres
+  3.2.1, sync psycopg pool; PLAN W13 pulled forward); SQLite only if PostgreSQL is down at start.
 - **Sources:** https://docs.langchain.com/oss/python/langgraph/interrupts ;
-  https://docs.langchain.com/oss/python/langgraph/persistence ; https://docs.temporal.io/workflows
+  https://docs.langchain.com/oss/python/langgraph/persistence ; https://docs.temporal.io/workflows ;
+  installed source langgraph/types.py (RetryPolicy, Durability)
 - **Verdict:** keep.
 
 **G3. PostgreSQL 17 (+ pgvector), psycopg 3 for admin, SQLAlchemy 2 async + asyncpg for the app.**
@@ -712,6 +776,10 @@ its entry once built and measured.
   fixed with `forget_dead_handles()` and a regression test.
 - **Sources:** https://github.com/Ladybug-Memory/pgembed ; https://pypi.org/project/pgembed/ ;
   https://pypi.org/project/pgserver/
+- **Week 4:** the voice pipeline writes through a sync psycopg pool (dict rows, autocommit,
+  prepare_threshold=0, what LangGraph's PostgresSaver needs), shared with the saver; reads stay
+  on the asyncpg pool. EXPLAIN (ANALYZE, BUFFERS) at 20k notes / 50k tasks
+  (scripts/explain_plans.py, throwaway DB): all 5 app queries use their index, 0.02-4.5 ms.
 - **Verdict:** keep; add the switch warning, data copy and backup (adopt #20). Native minor
   version (17.11) is newer than built-in (17.9); both are PostgreSQL 17, and the same tests pass.
 
@@ -797,6 +865,28 @@ its entry once built and measured.
   https://developer.mozilla.org/en-US/docs/Web/API/AnalyserNode ;
   https://www.w3.org/TR/mediacapture-streams/
 - **Verdict (5 Dec 2026):** keep.
+
+**H4. The live run view: poll, draw the graph from timeline rows, highlight the evidence (week 4).**
+- **Use:** the intake screen polls GET /api/notes/{id} every 0.7 s while a note moves and every
+  5 s once it waits on a person; the four graph nodes light up from `run_event` rows (status,
+  ms, provider, fallback); the transcript marks the exact words each field came from; each
+  field shows our confidence and the reason. Raw WebGL2 shader behind the hero (week 4 PLAN).
+- **Compared:** polling vs Server-Sent Events vs WebSocket. A note takes ~3 s; polling needs no
+  new server code, works through any proxy and on phones, and stops when the run settles. SSE
+  is the upgrade if many dealers watch many notes (weeks 13-15). WebGL: three.js vs raw WebGL2;
+  one full-screen shader needs no 600 KB library.
+- **Why it won:** simplest thing that shows system truth live (UI principle).
+- **Hard questions:**
+  - *Polling cost?* One small JSON every 0.7 s for one open note, only while it moves.
+  - *60 FPS on a weak laptop?* DPR capped at 1.5, one triangle, paused off screen and in hidden
+    tabs, a still frame for reduced motion; the measured rate is in the canvas's data-fps.
+- **Our evidence (headless Edge, 1280x800):** RTX 3060: 60 FPS with the field. Software
+  rendering (SwiftShader): the page runs at 26 FPS with or without the field, so the CSS glass
+  is the cost there; the field lowers its own resolution to 40% under 50 FPS and costs ~1 FPS.
+- **If it fails:** SSE for the run view; the CSS aurora alone for the hero.
+- **Sources:** https://registry.khronos.org/webgl/specs/latest/2.0/ ;
+  node_modules/next/dist/docs (App Router, client components)
+- **Verdict:** keep.
 
 ## I. Engineering tools
 

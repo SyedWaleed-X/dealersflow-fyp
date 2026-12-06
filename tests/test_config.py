@@ -30,7 +30,7 @@ def test_auto_is_default_and_unresolved_auto_behaves_like_local():
     s = make()
     assert s.model_mode is ModelMode.AUTO
     assert s.llm is LLMProvider.OLLAMA and s.llm_model == "qwen3.5:9b"
-    assert s.asr is ASRProvider.WHISPER and s.asr_model == "large-v3-turbo"
+    assert s.asr is ASRProvider.WHISPER and s.asr_model == "small"
 
 
 RTX = {"gpu_name": "NVIDIA GeForce RTX 3060", "vram_gb": 12.0}
@@ -44,7 +44,7 @@ def resolved(hw: Hardware, **env) -> Settings:
 def test_auto_big_gpu_with_qwen_runs_everything_local():
     s = resolved(Hardware(**RTX, ollama_models=frozenset({"qwen3.5:9b"})))
     assert s.model_mode is ModelMode.LOCAL and s.llm_model == "qwen3.5:9b"
-    assert s.asr_model == "large-v3-turbo" and s.whisper_device is Device.CUDA
+    assert s.asr_model == "small" and s.whisper_device is Device.CUDA
     assert "everything local" in s.auto_reason
 
 
@@ -127,3 +127,11 @@ def test_public_summary_never_contains_the_key():
     summary = s.public_summary()
     assert "super-secret-value" not in str(summary)
     assert summary["gemini_key_set"] is True
+
+
+def test_auto_with_key_and_big_gpu_puts_gemini_first_with_full_local_fallback():
+    # week 4 decision (DECISIONS 37): Gemini wins on our notes, so a key beats a big GPU
+    s = resolved(Hardware(**RTX, ollama_models=frozenset({"qwen3.5:9b"})), gemini_api_key="k")
+    assert s.model_mode is ModelMode.CLOUD and s.llm_order == ["gemini", "ollama"]
+    assert s.ollama_model == "qwen3.5:9b" and s.whisper_device is Device.CUDA
+    assert "fallback Ollama qwen3.5:9b" in s.auto_reason

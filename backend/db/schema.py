@@ -18,8 +18,17 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 SCHEMA_SQL = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 2  # 2: task table (week 3)
-TABLES = ("inventory", "market_listings", "task", "schema_version")
+SCHEMA_VERSION = 3  # 2: task table (week 3); 3: voice_note, transcript, lead, run_event
+TABLES = (
+    "inventory",
+    "market_listings",
+    "task",
+    "voice_note",
+    "transcript",
+    "lead",
+    "run_event",
+    "schema_version",
+)
 CONNECT_TIMEOUT_S = 3
 
 
@@ -36,10 +45,12 @@ def sync_dsn(url: str) -> str:
 
 
 def with_database(dsn: str, dbname: str) -> str:
+    """The same connection string pointing at another database."""
     return make_conninfo(dsn, dbname=dbname)
 
 
 def connect(dsn: str) -> psycopg.Connection:
+    """A psycopg connection (autocommit) or a DatabaseError that says what to do."""
     try:
         return psycopg.connect(dsn, connect_timeout=CONNECT_TIMEOUT_S, autocommit=True)
     except psycopg.OperationalError as e:
@@ -74,6 +85,7 @@ def drop_database(dsn: str) -> None:
 
 
 def apply(dsn: str) -> None:
+    """Run schema.sql (idempotent) on the database at `dsn`."""
     with connect(dsn) as conn:
         try:
             # no parameters -> psycopg sends it as one simple query, so DO $$ blocks work
@@ -87,6 +99,8 @@ def apply(dsn: str) -> None:
 
 @dataclass
 class DbInfo:
+    """Server version, pgvector, schema version and row counts."""
+
     server_version: str
     pgvector: str | None
     schema_version: int | None
@@ -95,6 +109,7 @@ class DbInfo:
 
 
 def describe(dsn: str) -> DbInfo:
+    """Read DbInfo from a live database."""
     with connect(dsn) as conn:
         version = conn.execute("SHOW server_version").fetchone()[0]
         vec = conn.execute(

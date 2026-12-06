@@ -1,0 +1,15 @@
+{"id": "01", "message_type": "lead", "intent": "buy", "property_type": "plot", "society": "DHA", "phase": "6", "area_marla": 20, "price_pkr": 30000000}
+{"id": "02", "message_type": "lead", "intent": "buy", "property_type": "house", "society": "Bahria Town", "phase": "C", "area_marla": 5, "price_pkr": null}
+{"id": "03", "message_type": "lead", "intent": "rent_out", "property_type": "house", "society": "Johar Town", "phase": "J", "area_marla": 10, "price_pkr": 150000}
+{"id": "04", "message_type": "price_query", "intent": null, "property_type": "commercial", "society": "Gulberg", "phase": "3", "area_marla": null, "price_pkr": null}
+{"id": "05", "message_type": "lead", "intent": "buy", "property_type": "plot", "society": "Lake City", "phase": null, "area_marla": null, "price_pkr": null}
+{"id": "06", "message_type": "lead", "intent": "sell", "property_type": "house", "society": "Model Town", "phase": null, "area_marla": 40, "price_pkr": 70000000}
+{"id": "07", "message_type": "lead", "intent": "buy", "property_type": "plot", "society": "Wapda Town", "phase": "1", "area_marla": 8, "price_pkr": null}
+{"id": "08", "message_type": "lead", "intent": "rent", "property_type": "house", "society": "Valencia", "phase": null, "area_marla": null, "price_pkr": 75000}
+{"id": "09", "message_type": "lead", "intent": "?", "property_type": "flat", "society": "Askari", "phase": "11", "area_marla": null, "price_pkr": null}
+{"id": "10", "message_type": "lead", "intent": "sell", "property_type": "plot", "society": "DHA", "phase": "9", "area_marla": 20, "price_pkr": null}
+{"id": "11", "message_type": "negotiation", "intent": "?", "property_type": null, "society": null, "phase": null, "area_marla": null, "price_pkr": 25000000}
+{"id": "12", "message_type": "lead", "intent": "sell", "property_type": "house", "society": "Allama Iqbal Town", "phase": null, "area_marla": null, "price_pkr": null}
+{"id": "13", "message_type": "lead", "intent": "sell", "property_type": "plot", "society": "Paragon City", "phase": null, "area_marla": 5, "price_pkr": 11000000}
+{"id": "14", "message_type": "visit", "intent": null, "property_type": null, "society": null, "phase": null, "area_marla": null, "price_pkr": null}
+{"id": "15", "message_type": "lead", "intent": "rent", "property_type": "commercial", "society": "Faisal Town", "phase": null, "area_marla": null, "price_pkr": 200000}

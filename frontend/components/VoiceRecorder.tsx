@@ -45,7 +45,7 @@ function problemFrom(err: unknown): Problem {
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-export function VoiceRecorder() {
+export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState<Problem | null>(null);
   const [detail, setDetail] = useState("");
@@ -188,12 +188,15 @@ export function VoiceRecorder() {
     setPhase("sending");
     const form = new FormData();
     form.append("file", clip.blob, `browser-note.${clip.ext}`);
+    form.append("source", "mic");
     try {
-      const res = await fetch(`${API_URL}/api/audio/normalize`, { method: "POST", body: form });
+      // week 4: stored as a voice note and processed by the workflow (was: convert only)
+      const res = await fetch(`${API_URL}/api/notes`, { method: "POST", body: form });
       const body = await res.json();
       if (!res.ok) return fail("upload", String(body?.detail ?? res.status));
       setSent({ id: body.id, duration_s: body.duration_s });
       setPhase("sent");
+      onNote?.(body.id);
     } catch (err) {
       fail("offline", err instanceof Error ? err.message : "");
     }
@@ -216,7 +219,7 @@ export function VoiceRecorder() {
         : phase === "sending"
           ? "Sending to the API"
           : phase === "sent" && sent
-            ? `Received: ${sent.duration_s.toFixed(1)} s, converted to 16 kHz mono`
+            ? `Received: ${sent.duration_s.toFixed(1)} s, saved as ${sent.id}`
             : phase === "recorded"
               ? `Recorded ${clock(seconds)}. Listen, then send it.`
               : "";

@@ -13,7 +13,14 @@ from backend.main import create_app
 
 @pytest.fixture
 def client(tmp_path):
-    settings = Settings(_env_file=None, data_dir=tmp_path / "data", max_upload_mb=1)
+    # no reachable database: checkpoints go to a SQLite file in tmp_path, so the fixed thread
+    # ids below never meet an earlier run's checkpoint in the dev database (verify 4 regression)
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "data",
+        max_upload_mb=1,
+        database_url="postgresql+asyncpg://postgres:x@127.0.0.1:9/nope",
+    )
     with TestClient(create_app(settings)) as c:
         yield c
 

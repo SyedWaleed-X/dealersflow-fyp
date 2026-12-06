@@ -14,6 +14,8 @@ from dataclasses import asdict, dataclass
 
 @dataclass(frozen=True)
 class GpuReport:
+    """What the GPU check found, for the system page."""
+
     torch_version: str | None = None
     cuda_available: bool = False
     cuda_runtime: str | None = None
@@ -35,6 +37,7 @@ class GpuReport:
 
 
 def probe() -> GpuReport:
+    """Check torch + CUDA and time a few training steps."""
     try:
         import torch
     except ImportError:

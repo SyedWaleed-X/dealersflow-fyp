@@ -40,7 +40,7 @@ def test_confident_lead_skips_review_and_waits_for_approval(graph):
     assert s.stage is Stage.AWAITING_APPROVAL
     assert s.pending.kind == "approve_draft"
     assert "Bahria Town" in s.draft and "31,000,000" in s.draft
-    assert s.history == ["extract", "draft"]
+    assert s.history == ["extract", "validate", "save", "draft"]
 
 
 def test_approval_releases_and_finishes(graph):

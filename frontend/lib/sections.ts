@@ -3,6 +3,7 @@
 import {
   AudioLines,
   Building2,
+  Database,
   Gauge,
   GitCompareArrows,
   Inbox,
@@ -17,7 +18,7 @@ import {
 } from "lucide-react";
 
 export const TOTAL_WEEKS = 32;
-export const CURRENT_WEEK = 3;
+export const CURRENT_WEEK = 4;
 
 export type Section = {
   slug: string;
@@ -28,8 +29,10 @@ export type Section = {
 };
 
 export const SECTIONS: Section[] = [
-  { slug: "intake", label: "Lead Intake", week: 5, icon: Inbox,
-    blurb: "Drop a WhatsApp voice note, talk into the mic, paste a group chat or fill a quick form." },
+  { slug: "intake", label: "Lead Intake", week: 4, icon: Inbox,
+    blurb: "Drop a WhatsApp voice note or talk into the mic: it is transcribed, read into a lead and stored." },
+  { slug: "leads", label: "Leads", week: 4, icon: Database,
+    blurb: "Every lead read from a voice note, straight from PostgreSQL, with what still needs your check." },
   { slug: "inventory", label: "Inventory", week: 4, icon: Building2,
     blurb: "Every listing with its price estimate, an 80% range and a deal flag when it looks cheap." },
   { slug: "matchmaker", label: "Matchmaker", week: 13, icon: GitCompareArrows,
@@ -44,10 +47,10 @@ export const SECTIONS: Section[] = [
 
 // groundwork = an early piece of that stage already exists and runs
 export const PIPELINE: { step: string; week: number; icon: LucideIcon; groundwork?: string }[] = [
-  { step: "Capture", week: 5, icon: Mic, groundwork: "audio → 16 kHz WAV" },
-  { step: "Transcribe", week: 3, icon: AudioLines, groundwork: "Whisper CPU + GPU" },
-  { step: "Extract", week: 10, icon: ScanText },
-  { step: "Review", week: 15, icon: ShieldCheck, groundwork: "approval pause" },
+  { step: "Capture", week: 4, icon: Mic, groundwork: "mic + WhatsApp files → PostgreSQL" },
+  { step: "Transcribe", week: 4, icon: AudioLines, groundwork: "Gemini WER 0.09, Whisper fallback" },
+  { step: "Extract", week: 4, icon: ScanText, groundwork: "Gemini / Qwen, field acc. 0.98" },
+  { step: "Review", week: 4, icon: ShieldCheck, groundwork: "fix fields, approve draft" },
   { step: "Price", week: 12, icon: Tags },
   { step: "Match", week: 13, icon: Users },
   { step: "Draft", week: 23, icon: Send },

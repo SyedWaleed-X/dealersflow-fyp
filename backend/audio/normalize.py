@@ -30,11 +30,15 @@ class AudioError(ValueError):
 
 
 class UnsupportedFormat(AudioError):
+    """The file type is not a voice note we accept (HTTP 415)."""
+
     pass
 
 
 @dataclass(frozen=True)
 class SourceInfo:
+    """What the original file was: codec, sample rate, channels."""
+
     codec: str
     sample_rate: int
     channels: int
@@ -43,6 +47,8 @@ class SourceInfo:
 
 @dataclass(frozen=True)
 class NormalizedAudio:
+    """The 16 kHz mono WAV made from a note, with its length and source."""
+
     path: Path
     duration_s: float
     source: SourceInfo
@@ -94,6 +100,7 @@ def probe(path: Path) -> SourceInfo:
 def normalize(
     src: str | Path, out_dir: str | Path | None = None, *, max_seconds: float = MAX_SECONDS
 ) -> NormalizedAudio:
+    """Convert one voice note to 16 kHz mono 16-bit WAV with FFmpeg and verify it."""
     src = Path(src)
     if src.suffix.lower() not in SUPPORTED:
         raise UnsupportedFormat(
@@ -178,4 +185,5 @@ def _check_wav(path: Path) -> float:
 
 
 def ffmpeg_available() -> bool:
+    """True if ffmpeg and ffprobe are on PATH."""
     return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None

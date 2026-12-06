@@ -26,12 +26,14 @@ failures: list[str] = []
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
+    """Record one named check and print it."""
     print(f"  {'ok  ' if ok else 'FAIL'} {name}" + (f"  ({detail})" if detail else ""), flush=True)
     if not ok:
         failures.append(name)
 
 
 def main() -> int:
+    """Run every live check against API_URL / WEB_URL."""
     c = httpx.Client(base_url=API, timeout=120)
     print(f"smoke against {API}")
 

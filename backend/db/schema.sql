@@ -11,8 +11,12 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 -- Postgres has no CREATE TYPE IF NOT EXISTS, so each enum is guarded.
 DO $$ BEGIN
-    CREATE TYPE lead_intent AS ENUM ('buy', 'sell');
+    CREATE TYPE lead_intent AS ENUM ('buy', 'sell', 'rent', 'rent_out');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- week 4: renters are leads too ("portion rent pe chahiye"). A database made in week 2-3 has
+-- only buy/sell; ADD VALUE IF NOT EXISTS brings it level (values can be added, never removed).
+ALTER TYPE lead_intent ADD VALUE IF NOT EXISTS 'rent';
+ALTER TYPE lead_intent ADD VALUE IF NOT EXISTS 'rent_out';
 
 DO $$ BEGIN
     CREATE TYPE property_kind AS ENUM ('house', 'plot', 'flat', 'commercial');
@@ -36,7 +40,7 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$
 DECLARE
     want jsonb := '{
-        "lead_intent": ["buy", "sell"],
+        "lead_intent": ["buy", "sell", "rent", "rent_out"],
         "property_kind": ["house", "plot", "flat", "commercial"],
         "listing_purpose": ["sale", "rent"],
         "listing_source": ["zameen", "olx", "graana", "kaggle", "dealer"],
@@ -50,7 +54,9 @@ BEGIN
         FROM pg_type t
         JOIN pg_enum e ON e.enumtypid = t.oid
         WHERE t.typname = name AND t.typnamespace = current_schema()::regnamespace;
-        IF got IS DISTINCT FROM want -> name THEN
+        -- contains, not equals: labels are only ever added (week 4 added rent/rent_out), so a
+        -- database upgraded by a newer week must still pass an older week's check
+        IF got IS NULL OR NOT got @> (want -> name) THEN
             RAISE EXCEPTION 'enum % has labels %, schema.sql expects %', name, got, want -> name
                 USING HINT = 'another app created this type: use a fresh database or drop it';
         END IF;
@@ -167,4 +173,91 @@ CREATE TABLE IF NOT EXISTS task (
 CREATE INDEX IF NOT EXISTS task_queued_idx ON task (run_after, id) WHERE status = 'queued';
 CREATE INDEX IF NOT EXISTS task_thread_idx ON task (thread_id) WHERE thread_id IS NOT NULL;
 
-INSERT INTO schema_version (version) VALUES (1), (2) ON CONFLICT (version) DO NOTHING;
+-- Week 4 (Waleed): the voice pipeline. One row per voice note, its transcript, the lead read
+-- from it, and a timeline of every workflow step (what the dashboard draws). Statuses are
+-- text + CHECK like `task`, so a new step never needs an enum migration.
+CREATE TABLE IF NOT EXISTS voice_note (
+    id          text        PRIMARY KEY CHECK (id ~ '^note-[0-9a-f]{12}$'),
+    sha256      text        NOT NULL UNIQUE CHECK (sha256 ~ '^[0-9a-f]{64}$'),  -- same file twice = same note
+    source      text        NOT NULL DEFAULT 'upload'
+                CHECK (source IN ('mic', 'upload', 'whatsapp', 'sample')),
+    filename    text        CHECK (length(filename) <= 255),
+    codec       text,
+    bytes       integer     NOT NULL CHECK (bytes > 0),
+    duration_s  real        NOT NULL CHECK (duration_s >= 0),
+    audio_path  text        NOT NULL,  -- the original file, sent to cloud ASR as is
+    wav_path    text        NOT NULL,  -- 16 kHz mono, for Whisper
+    thread_id   text        NOT NULL UNIQUE,  -- the LangGraph thread that processes it
+    status      text        NOT NULL DEFAULT 'queued'
+                CHECK (status IN ('queued', 'transcribing', 'extracting', 'needs_review',
+                                  'saved', 'failed')),
+    error       text        CHECK (length(error) <= 2000),
+    received_at timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS voice_note_received_idx ON voice_note (received_at DESC);
+CREATE OR REPLACE TRIGGER voice_note_updated_at
+    BEFORE UPDATE ON voice_note
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS transcript (
+    note_id     text        PRIMARY KEY REFERENCES voice_note (id) ON DELETE CASCADE,
+    text        text        NOT NULL,  -- what the ASR wrote
+    roman_text  text,                  -- Roman Urdu (the extractor transliterates other scripts)
+    language    text,
+    provider    text        NOT NULL CHECK (provider IN ('whisper', 'gemini')),
+    model       text        NOT NULL,
+    device      text        NOT NULL CHECK (device IN ('cuda', 'cpu', 'cloud')),
+    decode_ms   integer     NOT NULL CHECK (decode_ms >= 0),
+    segments    jsonb       NOT NULL DEFAULT '[]'::jsonb,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS lead (
+    id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    note_id          text        NOT NULL UNIQUE REFERENCES voice_note (id) ON DELETE CASCADE,
+    message_type     text        NOT NULL
+                     CHECK (message_type IN ('lead', 'price_query', 'negotiation', 'visit', 'other')),
+    intent           lead_intent,
+    property_type    property_kind,
+    city             text,
+    society          text,
+    phase            text,
+    area_marla       numeric(8, 2) CHECK (area_marla > 0),
+    price_pkr        bigint      CHECK (price_pkr >= 0),  -- demand, budget or monthly rent
+    down_payment_pkr bigint      CHECK (down_payment_pkr >= 0),
+    phone            text        CHECK (phone ~ '^\+?[0-9 -]{7,20}$'),  -- the client's, typed by the dealer
+    features         text[]      NOT NULL DEFAULT '{}',
+    summary          text,
+    confidence       jsonb       NOT NULL DEFAULT '{}'::jsonb,  -- field -> 0..1 (our checks)
+    checks           jsonb       NOT NULL DEFAULT '{}'::jsonb,  -- field -> why that confidence
+    evidence         jsonb       NOT NULL DEFAULT '[]'::jsonb,  -- [{field, quote}] from the note
+    extractor        text        NOT NULL,  -- "gemini/gemini-3.5-flash-lite"
+    status           text        NOT NULL DEFAULT 'needs_review'
+                     CHECK (status IN ('needs_review', 'confirmed', 'filed')),
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now(),
+    confirmed_at     timestamptz,
+    CHECK ((status = 'confirmed') = (confirmed_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS lead_status_idx ON lead (status, created_at DESC);
+-- matching (week 13) filters leads by society + type first
+CREATE INDEX IF NOT EXISTS lead_society_idx ON lead (lower(society), property_type)
+    WHERE message_type = 'lead';
+CREATE OR REPLACE TRIGGER lead_updated_at
+    BEFORE UPDATE ON lead
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS run_event (
+    id       bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    note_id  text        NOT NULL REFERENCES voice_note (id) ON DELETE CASCADE,
+    node     text        NOT NULL CHECK (node ~ '^[a-z_]{2,40}$'),
+    status   text        NOT NULL
+             CHECK (status IN ('ok', 'error', 'retry', 'fallback', 'paused', 'skipped')),
+    ms       integer     CHECK (ms >= 0),
+    detail   jsonb       NOT NULL DEFAULT '{}'::jsonb,
+    at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS run_event_note_idx ON run_event (note_id, id);
+
+INSERT INTO schema_version (version) VALUES (1), (2), (3) ON CONFLICT (version) DO NOTHING;

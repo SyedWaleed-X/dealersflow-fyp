@@ -38,28 +38,38 @@ REPO_ROOT = _repo_root(FOLDER)
 
 
 class ModelMode(StrEnum):
+    """auto picks from the hardware; local or cloud force one side."""
+
     AUTO = "auto"
     LOCAL = "local"
     CLOUD = "cloud"
 
 
 class LLMProvider(StrEnum):
+    """Who extracts leads: Ollama (local) or Gemini (cloud)."""
+
     OLLAMA = "ollama"
     GEMINI = "gemini"
 
 
 class ASRProvider(StrEnum):
+    """Who transcribes: Whisper (local) or Gemini (cloud)."""
+
     WHISPER = "whisper"
     GEMINI = "gemini"
 
 
 class Device(StrEnum):
+    """Where Whisper runs: auto, cuda or cpu."""
+
     AUTO = "auto"  # cuda if a working GPU is found at load time, else cpu
     CUDA = "cuda"
     CPU = "cpu"
 
 
 class Settings(BaseSettings):
+    """Every runtime setting, read from DF_* env vars and the .env files."""
+
     model_config = SettingsConfigDict(
         env_prefix="DF_",
         env_file=(REPO_ROOT / ".env", FOLDER / ".env"),
@@ -76,10 +86,19 @@ class Settings(BaseSettings):
     ollama_lite_model: str = "qwen3:1.7b"  # auto mode on PCs without a big GPU
 
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    # week 4, measured on our 15 real notes (RATIONALE B9, C5): 3.5 Flash-Lite transcribes Roman
+    # Urdu at WER 0.090 in ~1.5 s; 3.1 Flash-Lite extracts fields at 0.990 (reference text) /
+    # 0.981 (from Gemini transcripts). Two different models on purpose: the free tier allows
+    # 15 requests a minute PER MODEL, so splitting them doubles the notes per minute. The big
+    # Flash models queued 20-90 s per call that day.
+    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_asr_model: str = "gemini-3.5-flash-lite"
 
-    whisper_model: str = "large-v3-turbo"
+    # week 4: on our notes small + English + vocab prompt (WER 0.341) beat large-v3-turbo (0.596);
+    # Whisper never writes Roman Urdu by itself, "en" keeps it in Latin letters
+    whisper_model: str = "small"
     whisper_lite_model: str = "small"  # auto mode on CPU-only PCs
+    whisper_language: str | None = "en"
     whisper_device: Device = Device.AUTO
     min_vram_gb: float = 8.0  # below this, auto mode won't load the big local models
     auto_reason: str = ""  # filled by resolve_auto, shown in the dashboard
@@ -110,7 +129,21 @@ class Settings(BaseSettings):
 
     @property
     def asr_model(self) -> str:
-        return self.whisper_model if self.asr is ASRProvider.WHISPER else self.gemini_model
+        return self.whisper_model if self.asr is ASRProvider.WHISPER else self.gemini_asr_model
+
+    @property
+    def llm_order(self) -> list[str]:
+        """Extraction providers to try, best first: the chosen one, then the other as fallback."""
+        other = LLMProvider.OLLAMA if self.llm is LLMProvider.GEMINI else LLMProvider.GEMINI
+        fallback = [other.value] if other is LLMProvider.OLLAMA or self.has_gemini_key else []
+        return [self.llm.value, *fallback]
+
+    @property
+    def asr_order(self) -> list[str]:
+        """Speech providers to try, best first. Whisper is always the offline fallback."""
+        if self.asr is ASRProvider.GEMINI:
+            return ["gemini", "whisper"]
+        return ["whisper", "gemini"] if self.has_gemini_key else ["whisper"]
 
     @model_validator(mode="after")
     def _gemini_needs_key(self) -> "Settings":
@@ -133,6 +166,8 @@ class Settings(BaseSettings):
                 "device": self.whisper_device.value if self.asr is ASRProvider.WHISPER else None,
             },
             "gemini_key_set": bool(self.gemini_api_key),
+            "llm_order": self.llm_order,
+            "asr_order": self.asr_order,
             "auto_reason": self.auto_reason,
         }
 
@@ -144,10 +179,11 @@ class Settings(BaseSettings):
 def resolve_auto(s: Settings, hw: Hardware) -> dict:
     """Pick concrete models for DF_MODEL_MODE=auto. Returns the fields to change.
 
-    1. NVIDIA GPU with >= min_vram_gb and the big Qwen pulled -> full local (fastest, offline)
-    2. Gemini key set                                       -> cloud (better than a tiny model)
-    3. small Qwen pulled in Ollama                          -> local lite, Whisper small on CPU
-    4. nothing usable                                       -> local lite + what to install
+    1. Gemini key set              -> cloud first, local models as the fallback (week 4: on our
+                                      15 real notes Gemini wins speech and extraction, B9/C5)
+    2. NVIDIA GPU with >= min_vram_gb and the big Qwen pulled -> full local (offline)
+    3. small Qwen pulled in Ollama -> local lite, Whisper small on CPU
+    4. nothing usable              -> local lite + what to install
     """
     big_gpu = hw.gpu_name is not None and hw.vram_gb >= s.min_vram_gb
     gpu = f"{hw.gpu_name} {hw.vram_gb:g} GB" if hw.gpu_name else "no NVIDIA GPU"
@@ -157,16 +193,23 @@ def resolve_auto(s: Settings, hw: Hardware) -> dict:
         "whisper_model": s.whisper_lite_model if not big_gpu else s.whisper_model,
         "whisper_device": Device.CUDA if big_gpu else Device.CPU,
     }
-    if big_gpu and hw.has_model(s.ollama_model):
+    full_local = big_gpu and hw.has_model(s.ollama_model)
+    if s.has_gemini_key:
+        backup = (
+            {"whisper_device": Device.CUDA}
+            if full_local
+            else {k: v for k, v in lite.items() if k != "model_mode"}
+        )
+        model = s.ollama_model if full_local else s.ollama_lite_model
+        return backup | {
+            "model_mode": ModelMode.CLOUD,
+            "auto_reason": f"Gemini key set -> Gemini first; {gpu}, fallback Ollama {model}",
+        }
+    if full_local:
         return {
             "model_mode": ModelMode.LOCAL,
             "whisper_device": Device.CUDA,
             "auto_reason": f"{gpu} + Ollama {s.ollama_model} -> everything local",
-        }
-    if s.has_gemini_key:
-        return {
-            "model_mode": ModelMode.CLOUD,
-            "auto_reason": f"{gpu}, big local model not available -> Gemini cloud",
         }
     if hw.has_model(s.ollama_lite_model):
         return lite | {"auto_reason": f"{gpu}, no Gemini key -> small local model"}
@@ -180,6 +223,7 @@ def resolve_auto(s: Settings, hw: Hardware) -> dict:
 
 @lru_cache
 def get_settings() -> Settings:
+    """The settings for this process, with auto mode resolved (cached)."""
     s = Settings()
     if s.model_mode is ModelMode.AUTO:
         s = s.model_copy(update=resolve_auto(s, detect(s.ollama_url)))

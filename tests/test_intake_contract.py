@@ -1,7 +1,9 @@
 """The dashboard recorder and the voice endpoint agree (PLAN W8 "Rm: mic -> voice endpoint", done
-in week 3): the component posts a multipart `file` to /api/audio/normalize, and that endpoint turns
-each format a browser records (WebM/Ogg Opus, Safari's MP4 sent as .m4a) into 16 kHz mono WAV.
-The browser half (a fake microphone in headless Edge) is in scripts/smoke.py."""
+in week 3): the component posts a multipart `file` (+ `source` "mic", week 4) to /api/notes, which
+stores it and runs normalize() on it; normalize turns each format a browser records (WebM/Ogg
+Opus, Safari's MP4 sent as .m4a) into 16 kHz mono WAV, checked here through /api/audio/normalize
+(same function, no database needed). The stored-note half is tests/test_notes_db.py; the browser
+half (a fake microphone in headless Edge) is in scripts/smoke.py."""
 
 import shutil
 from pathlib import Path
@@ -16,10 +18,10 @@ from backend.main import create_app
 RECORDER = Path(__file__).resolve().parents[1] / "frontend" / "components" / "VoiceRecorder.tsx"
 
 
-def test_recorder_posts_a_file_field_to_the_normalize_endpoint():
+def test_recorder_posts_a_file_field_to_the_notes_endpoint():
     src = RECORDER.read_text(encoding="utf-8")
-    assert "/api/audio/normalize" in src
-    assert 'form.append("file"' in src
+    assert "/api/notes" in src
+    assert 'form.append("file"' in src and 'form.append("source", "mic")' in src
     for ext in ('"webm"', '"ogg"', '"m4a"'):  # every format the component can produce
         assert ext in src
 
