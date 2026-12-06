@@ -5,7 +5,7 @@ by hand. Each line comes from the file's own docstring or top comment, so it cha
 with the code. **Why** a design was chosen lives in RATIONALE.md (the references below);
 **how the parts talk to each other** (contracts, data flow) lives in ARCHITECTURE.md.
 
-Size: 59 source files, 6613 lines, 137 test functions.
+Size: 60 source files, 6663 lines, 139 test functions.
 
 ## HTTP routes (FastAPI) (`backend/api/`)
 
@@ -240,9 +240,10 @@ Size: 59 source files, 6613 lines, 137 test functions.
 - `tests/test_db_session.py` (171 lines, since week 3, 9 test functions): The async pool (session.py): URL handling everywhere, then the real thing on PostgreSQL.
 - `tests/test_design_system.py` (119 lines, since week 2, 9 test functions): Cyber-Glass rules that a typecheck can't catch: tokens only, readable contrast, 40 px taps.
 - `tests/test_gpu.py` (20 lines, since week 1, 2 test functions): (no docstring)
+- `tests/test_intake_contract.py` (43 lines, since week 3, 2 test functions): The dashboard recorder and the voice endpoint agree (PLAN W8 "Rm: mic -> voice endpoint", done in week 3): the component posts a multipart `file` to /api/audio/normalize, and that endpoint turns each format a browser records (WebM/Ogg Opus, Safari's MP4 sent as .m4a) into 16 kHz mono WAV. The browser half (a fake microphone in headless Edge) is in scripts/smoke.py.
 - `tests/test_integration.py` (95 lines, since week 1, 6 test functions): Week 1 glue: audio upload and the dealer workflow through the real FastAPI app.
 - `tests/test_state_mapping.py` (207 lines, since week 2, 13 test functions): Route payload <-> state mapping, and the per-step tables checked against the real graph.
-- `tests/test_tasks.py` (222 lines, since week 3, 17 test functions): Task lifecycle: every (status, event) pair, retries and backoff without a database; then the `task` table and SKIP LOCKED claiming on real PostgreSQL with two workers at once.
+- `tests/test_tasks.py` (229 lines, since week 3, 17 test functions): Task lifecycle: every (status, event) pair, retries and backoff without a database; then the `task` table and SKIP LOCKED claiming on real PostgreSQL with two workers at once.
 - `tests/test_transcribe.py` (118 lines, since week 2, 9 test functions): Faster-Whisper decoding: device choice (pure), then real decodes on CPU and on the GPU.
 - `tests/test_wer.py` (132 lines, since week 3, 11 test functions): WER/CER on hand-counted examples, the normaliser, the vocab prompt against Whisper's real tokenizer, and the eval script end to end (pipeline only: a synthetic voice proves the plumbing, never accuracy).
 - `tests/test_workflow.py` (126 lines, since week 1, 12 test functions): (no docstring)

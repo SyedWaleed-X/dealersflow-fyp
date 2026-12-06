@@ -82,6 +82,7 @@ tests/test_db_schema.py
 tests/test_db_session.py
 tests/test_design_system.py
 tests/test_gpu.py
+tests/test_intake_contract.py
 tests/test_integration.py
 tests/test_state_mapping.py
 tests/test_tasks.py

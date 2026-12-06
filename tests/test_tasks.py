@@ -3,6 +3,7 @@
 
 import os
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import psycopg
@@ -201,11 +202,17 @@ def test_two_workers_never_take_the_same_task(dsn, conn):
     for i in range(40):
         tasks.enqueue(conn, TaskKind.TRANSCRIBE, {"n": i})
     taken: dict[str, list[int]] = {"a": [], "b": []}
+    # Both connect first, then start together; each job holds its row lock for 5 ms (like real
+    # work), so the other worker really meets locked rows and must skip them. Without this, one
+    # worker could drain all 40 jobs before the other had connected (a flaky test, found 6 Dec).
+    start = threading.Barrier(2)
 
     def worker(name: str) -> None:
         with psycopg.connect(dsn) as c:
+            start.wait(timeout=10)
             while job := tasks.claim(c):
                 taken[name].append(job.id)
+                time.sleep(0.005)
                 tasks.finish(c, job, TaskEvent.SUCCEED)
                 c.commit()
 

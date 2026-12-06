@@ -3,6 +3,9 @@
 Source of truth: `DealersFlow_AI_32-Week_Master_Project_Plan_v2.docx` (Nov 2026 revision).
 W = Waleed, Rh = Rehan, Rm = Rehman, U = Umer, All = everyone. Tick a box only after
 `weekctl verify N` passes. Gates are in **bold**. Lahore first; other cities only after the w28 gate.
+Work finished before its week is marked on its item, with the test that proves it:
+`{done w03 | tests/x.py}` (whole item) or `{part w03: what is done | tests/y.py::test_z}`.
+`weekctl progress` re-runs those proofs (verify does too); a failing proof means not done.
 
 ## Phase 1 — Semester 1: data, baselines, voice dataset, core workflow
 
@@ -13,10 +16,10 @@ W = Waleed, Rh = Rehan, Rm = Rehman, U = Umer, All = everyone. Tick a box only a
 - [ ] W4 scraping rules + prototype + VAD — W: robots/terms review, Playwright prototype ~500 Lahore listings, EXPLAIN ANALYZE · Rh: validators for incomplete records, malformed-scrape error contract · Rm: 60 FPS WebGL canvas, Inventory skeleton · U: Silero VAD tuning, spelling guide v0
 
 ### Month 2 — Lahore dataset, inflation, converters
-- [ ] W5 crawl at scale (15k+ target) — W: Zameen/OLX weekly crawls, masked descriptions, no agent data · Rh: dead-letter retries · Rm: Lead Intake tabs · U: ExtractedPropertyLead schema w/ per-field confidence, spelling guide v1
+- [ ] W5 crawl at scale (15k+ target) — W: Zameen/OLX weekly crawls, masked descriptions, no agent data · Rh: dead-letter retries {part w03: retries with backoff, final 'failed' state | tests/test_tasks.py::test_three_failures_walk_the_whole_retry_path; tests/test_tasks.py::test_failed_job_is_not_claimable_until_its_backoff_ends} · Rm: Lead Intake tabs · U: ExtractedPropertyLead schema w/ per-field confidence, spelling guide v1
 - [ ] W6 public datasets + inflation — W: 4 Kaggle sets (note research-only licence), unit mapping, price_adjusted via Zameen Index, fill-rate report · Rh: workflow test plan + pytest harness · Rm: inventory card · U: spoken price converter v1 (lac/crore/arab/dedh/dhayi/sawa)
 - [ ] W7 cleaning + land converter — W: cross-portal dedup, flag booking/installment/outliers (log every drop) · Rh: converter test list + exact-match runner · Rm: city/transaction filter tabs · U: marla/kanal/gaz with per-society marla (225 vs 272.25 sq ft)
-- [ ] **W8 dataset v1 freeze** — W: data card, time split (old->train, 2nd newest->stop, newest->test), reserved fresh set, hashed dataset versions, crawler scheduler/circuit breaker/offline CSV · Rh: audio upload -> threadpool worker + queue tracking · Rm: mic -> voice endpoint · U: CUDA->CPU fallback, FFmpeg->VAD->Whisper->normalizer end to end
+- [ ] **W8 dataset v1 freeze** — W: data card, time split (old->train, 2nd newest->stop, newest->test), reserved fresh set, hashed dataset versions, crawler scheduler/circuit breaker/offline CSV · Rh: audio upload -> threadpool worker + queue tracking {part w03: task table, claim, queue states; no worker yet | tests/test_tasks.py} · Rm: mic -> voice endpoint {done w03 | tests/test_intake_contract.py} · U: CUDA->CPU fallback {part w03: at load time when no usable GPU; not mid-run | tests/test_transcribe.py::test_gpu_without_cublas_counts_as_no_gpu}, FFmpeg->VAD->Whisper->normalizer end to end
 
 ### Month 3 — price baselines, voice dataset, extraction, matching
 - [ ] W9 features + first CatBoost + recording scripts — W: features (log area, beds/baths + plot flag, months since 2020-01, index), CatBoost ordered TS, log target · Rh: recording protocol, consent, manifest format · Rm: recording tracker page · U: ~300 scripts, spelling guide v2
@@ -36,7 +39,7 @@ W = Waleed, Rh = Rehan, Rm = Rehman, U = Umer, All = everyone. Tick a box only a
 - [ ] W17 fine-tune pipeline + MV3 extension — W: Whisper-small fine-tune (AMP, speaker-aware split, early stop) · Rh: extension->backend schema, batch chat endpoint · Rm: MV3 popup + content script, read-only capture · U: WA Web parser, MUSAN/speed augmentation · All: recruit 8+ outside speakers
 - [ ] W18 sweeps + chat dissector — W: LR/epochs/noise/speed sweeps · Rh: multi-lead orchestration, no duplicates · Rm: chat capture tab · U: chit-chat filter
 - [ ] W19 LoRA vs full + chat accuracy — W: large-v3-turbo LoRA vs full FT · Rh: dissector on 50+ mixed messages · Rm: sender/phone confirm + chat review · U: chat extraction accuracy fixes
-- [ ] W20 best speech model in Faster-Whisper — W: CTranslate2 convert, registry promotion rule (auto base fallback), latency · Rh: scouting subgraph design · Rm: audio playback/transcript view, Scout workspace start · U: outside-set labels, WER/CER/field-accuracy harness · All: ~100 outside notes
+- [ ] W20 best speech model in Faster-Whisper — W: CTranslate2 convert, registry promotion rule (auto base fallback), latency · Rh: scouting subgraph design · Rm: audio playback/transcript view, Scout workspace start · U: outside-set labels, WER/CER/field-accuracy harness {part w03: WER/CER with S/D/I and normaliser; no field accuracy yet | tests/test_wer.py} · All: ~100 outside notes
 
 ### Month 6 — speech eval, scouting, drafts
 - [ ] **W21 five-setup speech eval** — base+prompt, +normalizer, fine-tuned, fine-tuned+normalizer, cloud reference; ship rule: FT only if it beats base on field accuracy · Rh: scouting steps + circuit breaker · Rm: Scout Findings · U: field + extraction accuracy on voice
