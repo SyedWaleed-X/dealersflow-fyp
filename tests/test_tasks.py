@@ -226,3 +226,21 @@ def test_two_workers_never_take_the_same_task(dsn, conn):
     assert taken["a"] and taken["b"]  # both really worked
     left = conn.execute("SELECT count(*) FROM task WHERE status <> 'done'").fetchone()[0]
     assert left == 0
+
+
+def test_give_up_fails_at_once_even_with_attempts_left():
+    task = TaskRecord.model_validate(
+        {
+            "id": 1,
+            "kind": "transcribe",
+            "payload": {},
+            "status": "running",
+            "attempts": 1,
+            "max_attempts": 3,
+            "run_after": NOW,
+            "started_at": NOW,
+            "created_at": NOW,
+        }
+    )
+    new = transition(task, TaskEvent.FAIL, NOW, error="no speech", give_up=True)
+    assert new.status is TaskStatus.FAILED and new.finished_at == NOW and new.error == "no speech"

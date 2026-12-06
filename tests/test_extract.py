@@ -198,6 +198,12 @@ def _rec(provider="whisper", text="DHA phase 6") -> TranscriptRecord:
     )
 
 
+@pytest.fixture(autouse=True)
+def speech_everywhere(monkeypatch):
+    # the chain's tests below use stand-in paths; the speech gate has its own tests
+    monkeypatch.setattr(asr, "speech_seconds", lambda wav: 5.0)
+
+
 def test_asr_chain_falls_back_to_whisper(monkeypatch, tmp_path):
     def boom(*a, **k):
         raise ModelError("timed out", retryable=True, provider="gemini")
@@ -212,7 +218,7 @@ def test_asr_chain_falls_back_to_whisper(monkeypatch, tmp_path):
         providers=["gemini", "whisper"],
     )
     assert rec.provider == "whisper"
-    assert attempts == ["gemini: timed out", "whisper: ok in 200 ms"]
+    assert attempts == ["vad: 5.0 s of speech", "gemini: timed out", "whisper: ok in 200 ms"]
 
 
 def test_asr_chain_skips_an_empty_transcript_and_fails_loudly(monkeypatch, tmp_path):
@@ -282,3 +288,19 @@ def test_the_summary_is_written_from_checked_fields_not_by_the_model():
         == "Tenant wants house in Valencia, rent up to 75 hazar"
     )
     assert describe({}) == "Lead: property"
+
+
+def test_a_note_without_speech_fails_at_once_and_calls_no_model(monkeypatch, tmp_path):
+    # regression (6 Dec 2026): Gemini turned the smoke test's beep into a made-up lead
+    monkeypatch.setattr(asr, "speech_seconds", lambda wav: 0.0)
+    called = []
+    monkeypatch.setattr(asr, "transcribe_gemini", lambda *a, **k: called.append(1))
+    with pytest.raises(ModelError, match="no speech found") as e:
+        asr.transcribe_note(
+            Settings(_env_file=None),
+            src=tmp_path,
+            wav=tmp_path,
+            duration_s=2.3,
+            providers=["gemini"],
+        )
+    assert not e.value.retryable and called == []

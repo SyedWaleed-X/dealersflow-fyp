@@ -20,7 +20,7 @@ import time
 from langgraph.graph.state import CompiledStateGraph
 
 from backend.workflow import service
-from backend.workflow.graph import Deps
+from backend.workflow.graph import Deps, StepFailed
 from backend.workflow.state import StartRun
 from backend.workflow.tasks import TaskEvent, TaskKind, TaskStatus, claim, finish
 
@@ -55,7 +55,9 @@ class Worker:
             reason = f"{type(e).__name__}: {e}"[:1500]
             self.last_error = reason
             with self.pool.connection() as conn:
-                after = finish(conn, task, TaskEvent.FAIL, error=reason)
+                # a failure a retry can't fix (no speech, bad key) fails now, not 3 times later
+                permanent = isinstance(e, StepFailed) and not e.retryable
+                after = finish(conn, task, TaskEvent.FAIL, error=reason, give_up=permanent)
             if after.status is TaskStatus.FAILED:
                 self.deps.set_status(note_id, "failed", reason)
                 self.deps.event(

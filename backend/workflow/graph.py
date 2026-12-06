@@ -115,7 +115,9 @@ def transcribe(state: WorkflowState, runtime: Runtime[Deps]) -> dict:
         )
         raise
     deps.save_transcript(note, rec, None)
-    status = "fallback" if len(attempts) > 1 else "ok"
+    # the "vad: ..." line is the speech check, not a provider; fallback = a second provider ran
+    tries = [a for a in attempts if not a.startswith("vad:")]
+    status = "fallback" if len(tries) > 1 else "ok"
     deps.event(
         note,
         "transcribe",

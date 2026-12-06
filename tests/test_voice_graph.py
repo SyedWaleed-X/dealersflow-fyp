@@ -68,7 +68,8 @@ class Recorder:
             self.calls["transcribe"] += 1
             if self.transcribe_fails:
                 raise self.transcribe_fails.pop(0)
-            return TRANSCRIPT, ["gemini: ok in 1200 ms"]
+            # regression: the speech-check line must not make a clean run look like a fallback
+            return TRANSCRIPT, ["vad: 5.0 s of speech", "gemini: ok in 1200 ms"]
 
         def extract(text):
             self.calls["extract"] += 1
@@ -351,3 +352,16 @@ def test_worker_marks_the_note_failed_when_out_of_attempts(pool, pg_graph):
     assert _task(pool)["status"] == "failed"
     assert rec.statuses[-1] == "failed" and rec.events[-1] == ("worker", "error")
     assert w.status()["last_error"].startswith("StepFailed: bad key")
+
+
+def test_a_failure_no_retry_can_fix_is_not_requeued(pool, pg_graph):
+    # regression (6 Dec 2026): a note with no speech went back to the queue 3 times
+    from backend.workflow.worker import Worker
+
+    rec = Recorder(transcribe_fails=[StepFailed("no speech found in this note", retryable=False)])
+    _enqueue(pool, "note-dddddddddddd")  # max_attempts 3
+    w = Worker(pg_graph, pool, rec.deps())
+    w.run_once()
+    t = _task(pool)
+    assert t["status"] == "failed" and t["attempts"] == 1 and "no speech" in t["error"]
+    assert rec.statuses[-1] == "failed" and w.run_once() is False

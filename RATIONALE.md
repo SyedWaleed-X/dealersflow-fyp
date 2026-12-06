@@ -886,6 +886,13 @@ its entry once built and measured.
 - **If it fails:** SSE for the run view; the CSS aurora alone for the hero.
 - **Sources:** https://registry.khronos.org/webgl/specs/latest/2.0/ ;
   node_modules/next/dist/docs (App Router, client components)
+- **Week 4 (the user's first real recording):** words were missing; the file showed flat
+  -74 dBFS gaps right after speech at -28, i.e. the browser's noise suppression / echo
+  cancellation / auto gain gating speech on a desktop mic. Now the raw mic is requested (all
+  three off; our pipeline handles noise: VAD + Gemini/Whisper) and the applied settings are shown.
+  Fake-mic check: the processing really runs in Edge (auto gain +18 dB) but did not cut words on
+  our simulated input, so the user's own re-test is the final word. Bars: a scrolling RMS-in-dB
+  wave instead of frequency bins (speech sits in the lowest bins, so most bars never moved).
 - **Verdict:** keep.
 
 ## I. Engineering tools

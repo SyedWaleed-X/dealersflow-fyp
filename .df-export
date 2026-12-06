@@ -125,6 +125,7 @@ tests/test_notes_db.py
 tests/test_numbers.py
 tests/test_pipeline_e2e.py
 tests/test_privacy.py
+tests/test_speech_gate.py
 tests/test_spelling.py
 tests/test_state_mapping.py
 tests/test_tasks.py

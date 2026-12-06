@@ -114,6 +114,7 @@ def transition(
     *,
     error: str | None = None,
     rand: Callable[[], float] = random.random,
+    give_up: bool = False,
 ) -> TaskRecord:
     """The new task after `event`. Pure: no database, no clock, so every rule is testable."""
     if (task.status, event) not in TRANSITIONS:
@@ -125,7 +126,9 @@ def transition(
         changes = {"status": TaskStatus.DONE, "finished_at": now, "error": None}
     elif event is TaskEvent.CANCEL:
         changes = {"status": TaskStatus.CANCELLED, "finished_at": now}
-    elif task.attempts < task.max_attempts:  # FAIL with attempts left: back in the queue
+    # FAIL with attempts left: back in the queue, unless a retry can't help (give_up: no speech
+    # in the note, a bad key), which goes straight to failed with the reason
+    elif task.attempts < task.max_attempts and not give_up:
         changes = {
             "status": TaskStatus.QUEUED,
             "run_after": now + timedelta(seconds=backoff_s(task.attempts, rand)),
@@ -189,9 +192,10 @@ def finish(
     *,
     error: str | None = None,
     now: datetime | None = None,
+    give_up: bool = False,
 ) -> TaskRecord:
     """Apply `event` and save it, only if nobody changed the task since we read it."""
-    new = transition(task, event, now or datetime.now(UTC), error=error)
+    new = transition(task, event, now or datetime.now(UTC), error=error, give_up=give_up)
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE task SET status = %s, run_after = %s, started_at = %s, finished_at = %s, "

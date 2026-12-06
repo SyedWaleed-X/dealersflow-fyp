@@ -14,7 +14,29 @@ const FORMATS: [mime: string, ext: string][] = [
   ["audio/mp4", "m4a"],
 ];
 export const MAX_SECONDS = 120; // a WhatsApp-style note; longer ones are almost always mistakes
-const BARS = 32;
+// The raw microphone, on purpose. The browser's call processing (noise suppression, echo
+// cancellation, auto gain) gated whole words out of a real desktop-mic note: stretches at a flat
+// -74 dBFS right after speech at -28 (6 Dec 2026, week 4 NOTES). Our pipeline copes with room
+// noise itself (Silero VAD + Gemini / Whisper), it can't bring back a word that was never recorded.
+export const MIC: MediaTrackConstraints = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+  channelCount: 1,
+};
+// level meter: loudness in dBFS mapped to 0..1 (speech sits around -40..-15)
+const FLOOR_DB = -60;
+const CEIL_DB = -10;
+const STEP_MS = 45; // one bar of history per 45 ms, about 22 bars a second
+export const QUIET_DB = -42; // the loudest moment below this: the mic is too far or turned down
+
+/** 0..1 loudness from a block of samples (RMS in dBFS, clamped to the speech range). */
+export function loudness(samples: Float32Array): { level: number; db: number } {
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+  const db = 10 * Math.log10(sum / Math.max(1, samples.length) + 1e-12);
+  return { db, level: Math.min(1, Math.max(0, (db - FLOOR_DB) / (CEIL_DB - FLOOR_DB))) };
+}
 
 type Problem = "insecure" | "unsupported" | "denied" | "nomic" | "busy" | "upload" | "offline";
 type Phase = "idle" | "asking" | "recording" | "recorded" | "sending" | "sent" | "error";
@@ -50,12 +72,15 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
   const [problem, setProblem] = useState<Problem | null>(null);
   const [detail, setDetail] = useState("");
   const [seconds, setSeconds] = useState(0);
-  const [level, setLevel] = useState(0); // 0-100, shown instead of bars under reduced motion
+  const [quiet, setQuiet] = useState<"silent" | "quiet" | null>(null);
+  const [mic, setMic] = useState(""); // which microphone, and what the browser really applied
   const [clip, setClip] = useState<{ url: string; blob: Blob; ext: string } | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
   const [calm, setCalm] = useState(false);
 
   const canvas = useRef<HTMLCanvasElement>(null);
+  const meter = useRef<HTMLDivElement>(null); // reduced-motion level bar, set without re-rendering
+  const loudest = useRef(-100);
   const live = useRef<{
     stream: MediaStream;
     ctx: AudioContext;
@@ -92,27 +117,39 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
     setPhase("error");
   };
 
+  // A scrolling loudness wave, like WhatsApp's: each bar is ~45 ms of the note, newest on the
+  // right, moving left every frame (sub-bar offset) so it flows instead of jumping. Loudness is
+  // RMS in dB with a fast attack and slow release, the way ears hear it. Drawn straight to the
+  // canvas / meter element: no React state per frame.
   const draw = (analyser: AnalyserNode) => {
-    const data = new Uint8Array(analyser.frequencyBinCount);
+    const samples = new Float32Array(analyser.fftSize);
     const css = getComputedStyle(document.documentElement);
     // canvas needs real colour strings: read the theme tokens (globals.css), never hard-code them
     const mint = css.getPropertyValue("--color-mint").trim();
     const cyan = css.getPropertyValue("--color-cyan").trim() || mint;
-    let last = 0;
+    const history: number[] = [];
+    let smooth = 0;
+    let lastPush = performance.now();
+    const began = lastPush;
     const loop = (t: number) => {
       if (!live.current) return;
-      analyser.getByteFrequencyData(data);
-      const loud = Math.min(100, Math.round((Math.max(...data) / 255) * 100));
-      if (t - last > 250) {
-        setLevel(loud); // 4 updates a second is plenty for the text meter
-        last = t;
+      analyser.getFloatTimeDomainData(samples);
+      const { level, db } = loudness(samples);
+      loudest.current = Math.max(loudest.current, db);
+      smooth += (level - smooth) * (level > smooth ? 0.55 : 0.12);
+      while (t - lastPush >= STEP_MS) {
+        history.push(smooth);
+        if (history.length > 400) history.shift();
+        lastPush += STEP_MS;
       }
+      if (t - began > 2500 && loudest.current < FLOOR_DB + 5) setQuiet("silent");
+      if (meter.current) meter.current.style.width = `${Math.round(smooth * 100)}%`;
       const c = canvas.current;
       const g = c?.getContext("2d");
-      if (c && g && !calm) {
+      if (c && g) {
         const dpr = window.devicePixelRatio || 1;
-        const w = c.clientWidth * dpr;
-        const h = c.clientHeight * dpr;
+        const w = Math.round(c.clientWidth * dpr);
+        const h = Math.round(c.clientHeight * dpr);
         if (c.width !== w || c.height !== h) Object.assign(c, { width: w, height: h });
         g.clearRect(0, 0, w, h);
         if (mint) {
@@ -122,12 +159,15 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
           grad.addColorStop(1, cyan);
           g.fillStyle = grad;
         }
-        const step = Math.floor(data.length / BARS);
-        const bw = w / BARS;
-        for (let i = 0; i < BARS; i++) {
-          const v = data[i * step] / 255;
-          const bh = Math.max(2 * dpr, v * h);
-          g.fillRect(i * bw + bw * 0.2, (h - bh) / 2, bw * 0.6, bh);
+        const pitch = 7 * dpr; // bar + gap
+        const bw = 4 * dpr;
+        const shift = ((t - lastPush) / STEP_MS) * pitch; // smooth scroll between pushes
+        const bars = [...history, smooth];
+        for (let i = bars.length - 1, x = w - bw - shift + pitch; i >= 0 && x > -pitch; i--, x -= pitch) {
+          const bh = Math.max(2 * dpr, bars[i] * h * 0.9);
+          g.beginPath();
+          g.roundRect(x, (h - bh) / 2, bw, bh, bw / 2);
+          g.fill();
         }
       }
       live.current.frame = requestAnimationFrame(loop);
@@ -138,6 +178,8 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
   const start = async () => {
     setProblem(null);
     setSent(null);
+    setQuiet(null);
+    loudest.current = -100;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return fail("insecure");
     if (typeof MediaRecorder === "undefined") return fail("unsupported");
     const format = pickFormat((m) => MediaRecorder.isTypeSupported(m));
@@ -145,15 +187,22 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
     setPhase("asking");
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: MIC });
+      const track = stream.getAudioTracks()[0];
+      const got = track?.getSettings() ?? {};
+      // some browsers ignore a constraint; say what really happened, so a bad recording can be
+      // traced to the mic or the browser instead of guessed at
+      const cleaned = got.noiseSuppression || got.echoCancellation || got.autoGainControl;
+      setMic(
+        `${track?.label || "microphone"} · ${cleaned ? "browser processing ON" : "raw"}` +
+          (got.sampleRate ? ` · ${Math.round(got.sampleRate / 1000)} kHz` : ""),
+      );
     } catch (err) {
       return fail(problemFrom(err), err instanceof Error ? err.message : "");
     }
     const ctx = new AudioContext();
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
+    analyser.fftSize = 1024; // ~21 ms of samples at 48 kHz per loudness reading
     ctx.createMediaStreamSource(stream).connect(analyser);
     const recorder = new MediaRecorder(stream, { mimeType: format[0] });
     const chunks: Blob[] = [];
@@ -161,6 +210,7 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
     recorder.onstop = () => {
       const blob = new Blob(chunks, { type: recorder.mimeType });
       release();
+      if (loudest.current < QUIET_DB) setQuiet(loudest.current < FLOOR_DB + 5 ? "silent" : "quiet");
       setClip({ url: URL.createObjectURL(blob), blob, ext: format[1] });
       setPhase("recorded");
     };
@@ -207,7 +257,7 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
     setSent(null);
     setProblem(null);
     setSeconds(0);
-    setLevel(0);
+    setQuiet(null);
     setPhase("idle");
   };
 
@@ -238,7 +288,7 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
           <div className="flex h-full flex-col justify-center gap-2 px-5">
             <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">input level</span>
             <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
-              <div className="h-full rounded-full bg-mint" style={{ width: `${phase === "recording" ? level : 0}%` }} />
+              <div ref={meter} className="h-full w-0 rounded-full bg-mint" data-testid="level-meter" />
             </div>
           </div>
         ) : (
@@ -249,6 +299,19 @@ export function VoiceRecorder({ onNote }: { onNote?: (id: string) => void } = {}
       <p className="mt-4 min-h-6 text-sm text-muted" aria-live="polite" data-testid="recorder-status">
         {status}
       </p>
+      {mic && phase !== "idle" && (
+        <p className="truncate font-mono text-[11px] text-muted" data-testid="recorder-mic">
+          {mic}
+        </p>
+      )}
+
+      {quiet && (phase === "recording" || phase === "recorded") && (
+        <p role="status" className="mt-2 text-sm text-amber" data-testid="recorder-quiet">
+          {quiet === "silent"
+            ? "We can't hear anything. Check the right microphone is chosen (lock icon in the address bar) and not muted."
+            : "Very quiet recording. Move closer to the microphone or raise its level in Windows sound settings."}
+        </p>
+      )}
 
       {phase === "error" && problem && (
         <div role="alert" className="mt-3 flex gap-3 rounded-2xl border border-rose/40 bg-rose/10 p-4 text-sm">

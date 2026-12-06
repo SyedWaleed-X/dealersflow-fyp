@@ -326,6 +326,19 @@ async def counts(session: AsyncSession) -> dict[str, int]:
 
 
 # for tests and the graph: fetch the dict a node needs without the async side
+def delete_note(conn: psycopg.Connection, note_id: str) -> dict | None:
+    """Delete a note, its transcript, lead, timeline (cascade) and its queued job, in one
+    transaction. Returns the files and thread to clean up, or None if there was no such note."""
+    with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute(
+            "DELETE FROM voice_note WHERE id = %s RETURNING audio_path, wav_path, thread_id",
+            (note_id,),
+        ).fetchone()
+        if row:
+            cur.execute("DELETE FROM task WHERE payload->>'note_id' = %s", (note_id,))
+    return row
+
+
 def set_roman_text(conn: psycopg.Connection, note_id: str, roman_text: str) -> None:
     """The extractor's Roman-Urdu version of the transcript (when the ASR wrote another script)."""
     conn.execute("UPDATE transcript SET roman_text = %s WHERE note_id = %s", (roman_text, note_id))

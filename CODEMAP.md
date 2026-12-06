@@ -5,14 +5,14 @@ by hand. Each line comes from the file's own docstring or top comment, so it cha
 with the code. **Why** a design was chosen lives in RATIONALE.md (the references below);
 **how the parts talk to each other** (contracts, data flow) lives in ARCHITECTURE.md.
 
-Size: 98 source files, 12465 lines, 198 test functions.
+Size: 99 source files, 12701 lines, 204 test functions.
 
 ## HTTP routes (FastAPI) (`backend/api/`)
 
 - **`backend/api/audio.py`** (57 lines, since week 1): Voice note upload -> 16 kHz mono WAV (Umer's normalizer behind HTTP). Week 1 integration glue.
   - `POST /normalize`
   - `GET /{audio_id}.wav`
-- **`backend/api/notes.py`** (143 lines, since week 4): Voice notes over HTTP: upload one, list them, read one with its transcript, lead and timeline.
+- **`backend/api/notes.py`** (164 lines, since week 4): Voice notes over HTTP: upload one, list them, read one with its transcript, lead and timeline.
   - `get_pool(request)`: The app's sync psycopg pool (dependency)
   - `store_note(pool, data, filename, source, folder)`: Blocking part of the upload: write the file, FFmpeg it, insert + queue
   - `POST /notes`
@@ -20,6 +20,7 @@ Size: 98 source files, 12465 lines, 198 test functions.
   - `GET /notes/stats`
   - `GET /notes/{note_id}`
   - `GET /notes/{note_id}/audio`
+  - `DELETE /notes/{note_id}`
   - `GET /leads`
 - **`backend/api/system.py`** (93 lines, since week 1): Health and system info. /health stays cheap (no I/O) so launchers can poll it.
   - `GET /health`
@@ -57,7 +58,7 @@ Size: 98 source files, 12465 lines, 198 test functions.
 
 ## Database: schema, pool, admin (`backend/db/`)
 
-- **`backend/db/notes.py`** (341 lines, since week 4): Voice notes, transcripts, leads and the step timeline in PostgreSQL (schema v3, week 4).
+- **`backend/db/notes.py`** (354 lines, since week 4): Voice notes, transcripts, leads and the step timeline in PostgreSQL (schema v3, week 4).
   - `new_note_id()`: `note-` + 12 hex characters, the same shape the CHECK constraint accepts
   - `class NoteIn`: A stored voice note's facts, checked before the insert
   - `class RunEvent`: One line of a note's workflow timeline
@@ -74,6 +75,7 @@ Size: 98 source files, 12465 lines, 198 test functions.
   - `get_note(session, note_id)`: The note with its transcript, lead and full timeline, or None
   - `list_leads(session, status, limit)`: Leads newest first, optionally only one status (the review queue = needs_review)
   - `counts(session)`: Notes by status plus leads by status, for the dashboard header
+  - `delete_note(conn, note_id)`: Delete a note, its transcript, lead, timeline (cascade) and its queued job, in one transaction
   - `set_roman_text(conn, note_id, roman_text)`: The extractor's Roman-Urdu version of the transcript (when the ASR wrote another script)
   - `note_paths(conn, note_id)`: audio_path, wav_path, duration_s of a note (what the transcribe step reads)
 - **`backend/db/schema.py`** (187 lines, since week 2): Create the database, apply schema.sql, and report what is in it.
@@ -100,7 +102,8 @@ Size: 98 source files, 12465 lines, 198 test functions.
 
 ## Voice notes: conversion, speech to text (`backend/audio/`)
 
-- **`backend/audio/asr.py`** (82 lines, since week 4): One call the workflow uses for speech: try each ASR provider in order until one answers.
+- **`backend/audio/asr.py`** (108 lines, since week 4): One call the workflow uses for speech: try each ASR provider in order until one answers.
+  - `speech_seconds(wav)`: Seconds of speech Silero VAD finds in a 16 kHz WAV (~25 ms a note, model in the package)
   - `whisper_note(settings, wav)`: The local path: Whisper on this PC with our measured settings
   - `transcribe_note(settings, src, wav, duration_s, providers)`: First provider that answers wins
 - **`backend/audio/gemini_asr.py`** (51 lines, since week 4): Voice note -> Roman-Urdu transcript with Gemini (cloud ASR next to local Whisper). Why: RATIONALE B9.
@@ -149,7 +152,7 @@ Size: 98 source files, 12465 lines, 198 test functions.
 
 ## LangGraph workflow, state contracts, background jobs (`backend/workflow/`)
 
-- **`backend/workflow/graph.py`** (335 lines, since week 1): The dealer workflow graph (week 4: the voice path is real). Why: RATIONALE D1.
+- **`backend/workflow/graph.py`** (337 lines, since week 1): The dealer workflow graph (week 4: the voice path is real). Why: RATIONALE D1.
   - `class StepFailed`: A model step failed
   - `retry_on(exc)`: RetryPolicy filter: only failures marked retryable
   - `class Deps`: What the nodes need from outside
@@ -196,17 +199,17 @@ Size: 98 source files, 12465 lines, 198 test functions.
   - `class Resume`: Answer to whatever the run is paused on
   - `class Pending`: What a paused run is waiting for
   - `class RunStatus`: A run as the API returns it
-- **`backend/workflow/tasks.py`** (251 lines, since week 3): Background task lifecycle (week 3): what a queued job is, how it moves, and how a worker takes one without another worker taking the same one. Why: RATIONALE G5.
+- **`backend/workflow/tasks.py`** (255 lines, since week 3): Background task lifecycle (week 3): what a queued job is, how it moves, and how a worker takes one without another worker taking the same one. Why: RATIONALE G5.
   - `class TaskStatus`: A job's state in the queue
   - `class TaskEvent`: What can happen to a job
   - `class TaskKind`: Which kind of work a job is
   - `class IllegalTransition`: The event is not allowed from the task's current status
   - `class TaskRecord`: One row of the task table, with its invariants checked
   - `backoff_s(attempt, rand)`: Exponential backoff with "equal jitter": half fixed, half random, so many failing jobs don't all retry at the same second
-  - `transition(task, event, now, error, rand)`: The new task after `event`
+  - `transition(task, event, now, error, rand, give_up)`: The new task after `event`
   - `enqueue(conn, kind, payload, thread_id, max_attempts)`: Queue a new job and return it
   - `claim(conn, kinds)`: Take the oldest due task (of these kinds), or None
-  - `finish(conn, task, event, error, now)`: Apply `event` and save it, only if nobody changed the task since we read it
+  - `finish(conn, task, event, error, now, give_up)`: Apply `event` and save it, only if nobody changed the task since we read it
   - `lifecycle_table()`: The transition table as markdown (task_lifecycle.md)
   - `main()`: Print and save task_lifecycle.md
 - **`backend/workflow/validators.py`** (148 lines, since week 4): Rules a JSON schema can't hold: plausible prices and sizes, and the scrape error contract.
@@ -216,7 +219,7 @@ Size: 98 source files, 12465 lines, 198 test functions.
   - `class ListingIn`: One scraped listing, cleaned enough for market_listings (no agent name or phone)
   - `class ScrapeIssue`: Why a scraped row was not stored
   - `check_listing(raw)`: Clean row or a reason code: never both, never neither
-- **`backend/workflow/worker.py`** (110 lines, since week 4): Background worker: takes `transcribe` jobs from the task table and runs each note's graph.
+- **`backend/workflow/worker.py`** (112 lines, since week 4): Background worker: takes `transcribe` jobs from the task table and runs each note's graph.
   - `class Worker`: One thread, one job at a time (the GPU or the API quota is the bottleneck, not us)
 
 ## Backend entry point (`backend/`)
@@ -292,8 +295,8 @@ Size: 98 source files, 12465 lines, 198 test functions.
   - exports: `Metric`
 - **`frontend/components/ui/States.tsx`** (44 lines, since week 2): Honest states: a skeleton while loading, an empty/offline panel that says what to do next. Never fake numbers to look alive.
   - exports: `Skeleton`, `Loading`, `EmptyState`
-- **`frontend/components/VoiceRecorder.tsx`** (298 lines, since week 3): Record a voice note in the browser, watch it live, play it back, send it to the API. Format: whatever this browser can record (Chrome/Edge/Firefox -> WebM or Ogg Opus, Safari -> MP4/AAC). The API's FFmpeg step turns any of them into 16 kHz mono WAV.
-  - exports: `MAX_SECONDS`, `pickFormat`, `VoiceRecorder`
+- **`frontend/components/VoiceRecorder.tsx`** (361 lines, since week 3): Record a voice note in the browser, watch it live, play it back, send it to the API. Format: whatever this browser can record (Chrome/Edge/Firefox -> WebM or Ogg Opus, Safari -> MP4/AAC). The API's FFmpeg step turns any of them into 16 kHz mono WAV.
+  - exports: `MAX_SECONDS`, `MIC`, `QUIET_DB`, `loudness`, `pickFormat`, `VoiceRecorder`
 
 ## Frontend helpers (`frontend/lib/`)
 
@@ -318,7 +321,7 @@ Size: 98 source files, 12465 lines, 198 test functions.
 - **`scripts/extract_eval.py`** (119 lines, since week 4): Field accuracy of lead extraction on our 15 real notes: Gemini vs local Qwen.
   - `load_inputs(args)`: Note id -> text: the script lines or one ASR run's output
   - `main(argv)`: Run the extractors, score them, print and save
-- **`scripts/smoke.py`** (216 lines, since week 1): End-to-end check against the REAL running servers (the launcher sets API_URL / WEB_URL).
+- **`scripts/smoke.py`** (220 lines, since week 1): End-to-end check against the REAL running servers (the launcher sets API_URL / WEB_URL).
   - `check(name, ok, detail)`: Record one named check and print it
   - `main()`: Run every live check against API_URL / WEB_URL
   - `launch(pw, args)`: Playwright's Chromium, else the installed Edge, else Chrome (same order as the launcher)
@@ -341,19 +344,20 @@ Size: 98 source files, 12465 lines, 198 test functions.
 - `tests/test_db_schema.py` (247 lines, since week 2, 17 test functions): schema.sql: static rules always, then the real thing on PostgreSQL 17 + pgvector.
 - `tests/test_db_session.py` (171 lines, since week 3, 9 test functions): The async pool (session.py): URL handling everywhere, then the real thing on PostgreSQL.
 - `tests/test_design_system.py` (119 lines, since week 2, 9 test functions): Cyber-Glass rules that a typecheck can't catch: tokens only, readable contrast, 40 px taps.
-- `tests/test_extract.py` (285 lines, since week 4, 19 test functions): Lead extraction: confidence checks, provider fallback, field scoring, and the clients' errors.
+- `tests/test_extract.py` (307 lines, since week 4, 20 test functions): Lead extraction: confidence checks, provider fallback, field scoring, and the clients' errors.
 - `tests/test_gpu.py` (20 lines, since week 1, 2 test functions): (no docstring)
 - `tests/test_intake_contract.py` (45 lines, since week 3, 2 test functions): The dashboard recorder and the voice endpoint agree (PLAN W8 "Rm: mic -> voice endpoint", done in week 3): the component posts a multipart `file` (+ `source` "mic", week 4) to /api/notes, which stores it and runs normalize() on it; normalize turns each format a browser records (WebM/Ogg Opus, Safari's MP4 sent as .m4a) into 16 kHz mono WAV, checked here through /api/audio/normalize (same function, no database needed). The stored-note half is tests/test_notes_db.py; the browser half (a fake microphone in headless Edge) is in scripts/smoke.py.
 - `tests/test_integration.py` (102 lines, since week 1, 6 test functions): Week 1 glue: audio upload and the dealer workflow through the real FastAPI app.
-- `tests/test_notes_db.py` (261 lines, since week 4, 11 test functions): Voice-note tables (schema v3) and backend/db/notes.py on a real PostgreSQL, plus the routes.
+- `tests/test_notes_db.py` (281 lines, since week 4, 12 test functions): Voice-note tables (schema v3) and backend/db/notes.py on a real PostgreSQL, plus the routes.
 - `tests/test_numbers.py` (77 lines, since week 4, 5 test functions): Spoken amounts and areas: every line of our 15-note script, plus the traps.
 - `tests/test_pipeline_e2e.py` (202 lines, since week 4, 3 test functions): Voice note -> API -> PostgreSQL -> worker -> LangGraph -> transcript + lead in PostgreSQL.
 - `tests/test_privacy.py` (34 lines, since week 4, 2 test functions): Adopt #17: phone numbers in a transcript never reach the cloud model (extraction needs none).
+- `tests/test_speech_gate.py` (27 lines, since week 4, 2 test functions): The speech gate before ASR: real Silero VAD on a beep and on a real note.
 - `tests/test_spelling.py` (30 lines, since week 4, 2 test functions): Spelling guide v0: the committed document matches the scorer's tables, and the variants we really saw in our transcripts are scored as the same word.
 - `tests/test_state_mapping.py` (229 lines, since week 2, 13 test functions): Route payload <-> state mapping, and the per-step tables checked against the real graph.
-- `tests/test_tasks.py` (229 lines, since week 3, 17 test functions): Task lifecycle: every (status, event) pair, retries and backoff without a database; then the `task` table and SKIP LOCKED claiming on real PostgreSQL with two workers at once.
+- `tests/test_tasks.py` (247 lines, since week 3, 18 test functions): Task lifecycle: every (status, event) pair, retries and backoff without a database; then the `task` table and SKIP LOCKED claiming on real PostgreSQL with two workers at once.
 - `tests/test_transcribe.py` (118 lines, since week 2, 9 test functions): Faster-Whisper decoding: device choice (pure), then real decodes on CPU and on the GPU.
-- `tests/test_voice_graph.py` (354 lines, since week 4, 16 test functions): The voice path through LangGraph with fake models: routing, retries, crash-resume, the worker.
+- `tests/test_voice_graph.py` (368 lines, since week 4, 17 test functions): The voice path through LangGraph with fake models: routing, retries, crash-resume, the worker.
 - `tests/test_wer.py` (132 lines, since week 3, 11 test functions): WER/CER on hand-counted examples, the normaliser, the vocab prompt against Whisper's real tokenizer, and the eval script end to end (pipeline only: a synthetic voice proves the plumbing, never accuracy).
 - `tests/test_workflow.py` (126 lines, since week 1, 12 test functions): (no docstring)
 

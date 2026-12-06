@@ -163,8 +163,11 @@ def check_recorder_page() -> None:
         page.get_by_role("button", name="Send to the API").click()
         page.wait_for_selector("[data-testid=recorder-sent]", timeout=60_000)
         status = page.get_by_test_id("recorder-status").inner_text()
+        note_id = page.get_by_test_id("recorder-sent").inner_text().strip()
         overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         ctx.close()
+        # leave nothing behind: the test beep must not sit in the dealer's notes list
+        cleaned = httpx.delete(f"{API}/api/notes/{note_id}", timeout=10).status_code
 
         # permission refused: the browser's own error, shown as our plain message
         ctx = browser.new_context(viewport=phone)
@@ -180,6 +183,7 @@ def check_recorder_page() -> None:
         browser.close()
     check("/intake records a fake mic and the API converts it", "Received" in status, status)
     check("/intake visualiser draws while recording", drew is True)
+    check("/intake test note deleted afterwards", cleaned == 204, f"{note_id}: HTTP {cleaned}")
     check("/intake has no page errors", not errors, "; ".join(errors)[:200])
     check("/intake fits 375 px", overflow <= 0, f"overflow {overflow}px")
     check("/intake explains a refused microphone", problem == "denied", str(problem))

@@ -258,3 +258,23 @@ def test_a_database_upgraded_by_a_newer_week_still_passes_the_label_check(url):
         schema.apply(newer)  # must not raise
     finally:
         schema.drop_database(newer)
+
+
+async def test_deleting_a_note_removes_rows_job_and_files(url, conn, tmp_path, sample_ogg):
+    settings = Settings(_env_file=None, database_url=url, data_dir=tmp_path)
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        app.state.pg.wait(timeout=10)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            up = (
+                await client.post("/api/notes", files={"file": ("d.ogg", sample_ogg + b"d")})
+            ).json()
+            files = list((tmp_path / "notes").iterdir())
+            assert len(files) == 2  # the original and its 16 kHz WAV
+            r = await client.delete(up["url"])
+            assert r.status_code == 204
+            assert (await client.get(up["url"])).status_code == 404
+            assert (await client.delete(up["url"])).status_code == 404
+    assert not any(f.exists() for f in files)
+    assert conn.execute("SELECT count(*) AS n FROM task").fetchone()["n"] == 0

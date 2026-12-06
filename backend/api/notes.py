@@ -6,6 +6,7 @@ GET  /api/notes/{note_id}       transcript + lead + every workflow step with its
 GET  /api/notes/{note_id}/audio the original recording (for the play button)
 GET  /api/leads?status=...      leads newest first; status=needs_review is the review queue
 GET  /api/notes/stats           counts by status for the dashboard header
+DELETE /api/notes/{note_id}     the note, its transcript, lead, timeline, job, files and run
 
 The upload only stores the note and queues its job (one transaction, backend/db/notes.py);
 the worker picks it up within a second and the screen follows it by polling the detail route.
@@ -133,6 +134,26 @@ async def audio(note_id: str, session: SessionDep, settings: SettingsDep) -> Fil
     if not path.is_file() or (settings.data_dir / "notes").resolve() not in path.resolve().parents:
         raise HTTPException(404, "the recording is no longer on this PC")
     return FileResponse(path)
+
+
+@router.delete("/notes/{note_id}", status_code=204)
+def delete(note_id: str, request: Request, pool: PoolDep, settings: SettingsDep) -> None:
+    # plain def: psycopg and the checkpointer are sync, FastAPI runs this in its threadpool
+    try:
+        with pool.connection() as conn:
+            gone = notes.delete_note(conn, note_id)
+    except (psycopg.OperationalError, PoolTimeout) as e:
+        raise HTTPException(503, DB_DOWN) from e
+    if gone is None:
+        raise HTTPException(404, f"no voice note '{note_id}'")
+    folder = (settings.data_dir / "notes").resolve()
+    for key in ("audio_path", "wav_path"):
+        path = Path(gone[key]).resolve()
+        if folder in path.parents:  # only files the app itself wrote
+            path.unlink(missing_ok=True)
+    graph = getattr(request.app.state, "workflow", None)
+    if graph is not None and graph.checkpointer is not None:
+        graph.checkpointer.delete_thread(gone["thread_id"])  # the paused run goes too
 
 
 @router.get("/leads")
